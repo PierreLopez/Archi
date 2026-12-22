@@ -342,7 +342,9 @@ def load_cost_references(token: str):
         cursor = page[-1]["id"]
 
 
-def save_version(project_id: UUID, user_id: str | None, criteria: Criteria, snapshot: dict) -> bool:
+def save_version(
+    project_id: UUID, user_id: str | None, criteria: Criteria, snapshot: dict, base_version_id: int | None,
+) -> bool:
     root = os.getenv("SUPABASE_URL")
     key = os.getenv("SUPABASE_SERVER_KEY")
     if not root or not key or not user_id:
@@ -354,7 +356,8 @@ def save_version(project_id: UUID, user_id: str | None, criteria: Criteria, snap
         response = httpx.post(
             f"{root.rstrip('/')}/rest/v1/rpc/save_initial_estimate", headers=headers, timeout=5,
             json={"p_project_id": str(project_id), "p_architect_id": user_id,
-                  "p_inputs": criteria.model_dump(mode="json"), "p_result": snapshot},
+                  "p_inputs": criteria.model_dump(mode="json"), "p_result": snapshot,
+                  "p_base_version_id": base_version_id},
         )
     except httpx.RequestError as exc:
         raise HTTPException(503, "Enregistrement de l’estimation indisponible") from exc
@@ -377,7 +380,7 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
         raise HTTPException(409, {"code": "criteria_missing", "message": "Complétez les critères des travaux."})
     criteria = Criteria.model_validate({"area_m2": project["area_m2"], "address": project["address"], **draft})
     previous = database_rows("estimate_versions", token, {
-        "select": "inputs,result", "project_id": f"eq.{project_id}", "order": "id.desc", "limit": 1,
+        "select": "id,inputs,result", "project_id": f"eq.{project_id}", "order": "id.desc", "limit": 1,
     })
     last = previous[0] if previous else None
     if data.fee_settings is not None and data.fee_decision is not None:
@@ -439,7 +442,7 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
     except (ValidationError, ValueError) as exc:
         raise HTTPException(503, "Règles ou références de calcul invalides") from exc
 
-    stored = save_version(project_id, identity.user_id, criteria, snapshot)
+    stored = save_version(project_id, identity.user_id, criteria, snapshot, last["id"] if last else None)
     if not stored:
         raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})
     return private_json(snapshot)

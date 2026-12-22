@@ -118,10 +118,12 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       }
       const data: Result = await response.json();
       setResult(data);
-      setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
-      setVatChanged(false);
-      setPrice(data.source === "manual" ? data.price_per_m2_ht : "");
-      setManual(data.source === "manual");
+      if (!options.fee_settings && !options.fee_decision) {
+        setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
+        setVatChanged(false);
+        setPrice(data.source === "manual" ? data.price_per_m2_ht : "");
+        setManual(data.source === "manual");
+      }
     } catch {
       if (!signal?.aborted) setError("unavailable");
     } finally {
@@ -154,11 +156,11 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
     {error === "criteria_missing" && <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>}
     {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. Saisissez un prix au m² pour ce projet.</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
-    {error === "fee_budget_changed" && <>
-      <p role="alert">Le budget a changé. Actualisez le résultat avant de confirmer les honoraires.</p>
+    {(error === "fee_budget_changed" || error === "draft_changed") && <>
+      <p role="alert">Le projet a changé depuis le dernier calcul. Actualisez le résultat avant de poursuivre.</p>
       <button className="secondary" type="button" onClick={() => { void calculate(); }}>Actualiser le résultat</button>
     </>}
-    {error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed"].includes(error) && <>
+    {error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed", "draft_changed"].includes(error) && <>
       <p role="alert">Le calcul ou son enregistrement a échoué. Les données saisies restent disponibles.</p>
       <button className="secondary" type="button" onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
     </>}
@@ -170,10 +172,10 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
           <dt>Honoraires HT</dt>
           <dd className={fees?.amount_ht != null ? "estimate-total" : undefined}>
             {fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}
+            {fees && !fees.decision_required && <small className="fee-hint">
+              {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
+            </small>}
           </dd>
-          {fees && !fees.decision_required && <small className="fee-hint">
-            {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
-          </small>}
         </div>
         <div><dt>Prix au m² HT</dt><dd>{amount(result.price_per_m2_ht)} / m²</dd></div>
         <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>

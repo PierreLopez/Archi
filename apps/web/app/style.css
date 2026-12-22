@@ -92,7 +92,7 @@ a { color: inherit; }
 .estimate-options input[type="checkbox"] { width: auto; accent-color: var(--color-accent); }
 
 .fee-details { margin-bottom: var(--space-4); }
-.fee-hint { color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.fee-hint { display: block; font-weight: 400; color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .fee-options { margin-top: var(--space-3); }
 .fee-options select {
   width: 100%; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-control-border);

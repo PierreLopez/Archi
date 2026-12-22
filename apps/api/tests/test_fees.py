@@ -77,9 +77,10 @@ def scenario(monkeypatch):
         assert path == "/rest/v1/estimate_versions"
         return httpx.Response(200, json=versions[-1:])
 
-    def persist(project_id, actor, inputs, snapshot):
+    def persist(project_id, actor, inputs, snapshot, base_version_id):
         assert str(project_id) == ID and actor == ID
-        versions.append({"inputs": inputs.model_dump(mode="json"), "result": snapshot})
+        assert base_version_id == (versions[-1]["id"] if versions else None)
+        versions.append({"id": len(versions) + 1, "inputs": inputs.model_dump(mode="json"), "result": snapshot})
         return True
 
     monkeypatch.setattr(main, "supabase_request", upstream)
@@ -137,3 +138,19 @@ def test_grid_rate_tracks_surface_band(scenario):
     project["area_m2"] = "100"
     result = post({}).json()
     assert result["budget_ht"] == "120000.00" and result["fees"]["amount_ht"] == "10800.00"
+
+
+def test_version_conflict_does_not_return_unstored_result(scenario, monkeypatch):
+    post, versions, _, _ = scenario
+    first = post({}).json()
+
+    def lost_race(project_id, actor, inputs, snapshot, base_version_id):
+        assert base_version_id == versions[0]["id"]
+        assert snapshot["fees"]["amount_ht"] == "12480.00"
+        return False
+
+    monkeypatch.setattr(main, "save_version", lost_race)
+    result = post({"fee_settings": {"mission": "full", "mode": "grid"}})
+    assert result.status_code == 409
+    assert result.json()["detail"]["code"] == "draft_changed"
+    assert post({}).json() == first

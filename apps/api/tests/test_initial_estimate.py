@@ -91,9 +91,10 @@ def test_private_endpoint_persists_snapshot_and_reuses_it_until_input_changes(mo
         assert path == "/rest/v1/estimate_versions"
         return httpx.Response(200, json=versions[:1])
 
-    def persist(project_id, actor, inputs, snapshot):
+    def persist(project_id, actor, inputs, snapshot, base_version_id):
         assert str(project_id) == PROJECT and actor == "architect"
-        versions.insert(0, {"inputs": inputs.model_dump(mode="json"), "result": snapshot})
+        assert base_version_id == (versions[0]["id"] if versions else None)
+        versions.insert(0, {"id": len(versions) + 1, "inputs": inputs.model_dump(mode="json"), "result": snapshot})
         return True
 
     monkeypatch.setattr(main, "supabase_request", upstream)
@@ -141,4 +142,4 @@ def test_writer_uses_server_credentials_and_verified_identity(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://local.test")
     monkeypatch.setenv("SUPABASE_SERVER_KEY", "sb_secret_fixture_only")
     monkeypatch.setattr(httpx, "post", write)
-    assert main.save_version(main.UUID(PROJECT), PROJECT, CRITERIA, {"budget_ht": "96000.00"})
+    assert main.save_version(main.UUID(PROJECT), PROJECT, CRITERIA, {"budget_ht": "96000.00"}, None)
