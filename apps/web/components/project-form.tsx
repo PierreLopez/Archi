@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { useAutosave } from "./autosave";
+import type { WorkCriteria } from "./work-criteria";
 
 export type ProjectFields = { name: string; address: string; property_type: string; area_m2: string };
 export type Project = Omit<ProjectFields, "area_m2"> & {
   id: string;
   area_m2: string | number;
-  estimate?: { status: "draft" } | null;
+  estimate?: ({ status: "draft" } & Partial<WorkCriteria>) | null;
 };
 
 const empty: ProjectFields = { name: "", address: "", property_type: "", area_m2: "" };
@@ -95,23 +97,8 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
     }
   }
 
-  // Serialise saves. Edits made during a request are sent after it finishes.
-  const saveRef = useRef(save);
-  useEffect(() => { saveRef.current = save; });
-  useEffect(() => {
-    if (!project || status !== "pending") return;
-    const timer = window.setTimeout(() => { void saveRef.current(); }, 450);
-    return () => window.clearTimeout(timer);
-  }, [project, status, values]);
-
-  useEffect(() => {
-    if (!project || !["pending", "saving", "error", "invalid"].includes(status)) return;
-    function protect(event: BeforeUnloadEvent) {
-      if (latest.current !== persisted.current) event.preventDefault();
-    }
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [project, status]);
+  useAutosave(() => { void save(); }, Boolean(project && status === "pending"), values,
+    Boolean(project && latest.current !== persisted.current));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

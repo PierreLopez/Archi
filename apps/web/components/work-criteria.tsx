@@ -1,0 +1,106 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useAutosave } from "./autosave";
+
+const workTypes = [
+  ["refresh", "Rafraîchissement"],
+  ["partial_renovation", "Rénovation partielle"],
+  ["full_renovation", "Rénovation complète"],
+  ["heavy_restructuring", "Restructuration lourde"],
+] as const;
+const finishLevels = [
+  ["economy", "Économique"], ["standard", "Standard"], ["premium", "Premium"],
+] as const;
+const conditions = [
+  ["good", "Bon"], ["fair", "Moyen"], ["poor", "Dégradé"],
+] as const;
+
+export type WorkCriteria = {
+  work_type: typeof workTypes[number][0] | null;
+  finish_level: typeof finishLevels[number][0] | null;
+  initial_condition: typeof conditions[number][0] | null;
+};
+
+const fields = [
+  { key: "work_type", name: "Type de travaux", options: workTypes },
+  { key: "finish_level", name: "Gamme", options: finishLevels },
+  { key: "initial_condition", name: "État initial du bien", options: conditions },
+] as const;
+
+type SaveState = "idle" | "pending" | "saving" | "saved" | "error";
+
+export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
+  projectId: string;
+  initial: Partial<WorkCriteria>;
+  login: string;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const [values, setValues] = useState(initial);
+  const [status, setStatus] = useState<SaveState>("idle");
+  const latest = useRef(initial);
+  const pending = useRef(new Set<keyof WorkCriteria>());
+  const inFlight = useRef(false);
+
+  function choose(key: keyof WorkCriteria, value: string) {
+    // The value comes from the radio options above. The API validates it again.
+    const next = { ...latest.current, [key]: value };
+    latest.current = next;
+    pending.current.add(key);
+    setValues(next);
+    onDirtyChange(true);
+    if (!inFlight.current) setStatus("pending");
+  }
+
+  async function save() {
+    if (inFlight.current || pending.current.size === 0) return;
+    const changes = [...pending.current];
+    pending.current.clear();
+    const snapshot = Object.fromEntries(changes.map((key) => [key, latest.current[key]]));
+    inFlight.current = true;
+    setStatus("saving");
+    try {
+      const result = await fetch(`/api/projects/${projectId}/work-criteria`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(snapshot),
+      });
+      if (result.status === 401) {
+        window.location.replace(login);
+        return;
+      }
+      if (!result.ok) throw new Error();
+      const remaining = pending.current.size > 0;
+      onDirtyChange(remaining);
+      setStatus(remaining ? "pending" : "saved");
+    } catch {
+      for (const key of changes) pending.current.add(key);
+      setStatus("error");
+    } finally {
+      inFlight.current = false;
+    }
+  }
+
+  useAutosave(() => { void save(); }, status === "pending", values,
+    status === "pending" || status === "saving" || status === "error");
+
+  return <div className="criteria-form">
+    {fields.map((field) => <fieldset className="property-options" key={field.key}>
+      <legend>{field.name}</legend>
+      <div>
+        {field.options.map(([value, label]) => <label key={value}>
+          <input type="radio" name={field.key} value={value} checked={values[field.key] === value}
+            onChange={() => choose(field.key, value)} />
+          {label}
+        </label>)}
+      </div>
+    </fieldset>)}
+    {status === "pending" && <p role="status">Enregistrement en attente…</p>}
+    {status === "saving" && <p role="status">Enregistrement…</p>}
+    {status === "saved" && <p role="status">Critères enregistrés.</p>}
+    {status === "error" && <>
+      <p role="alert">Enregistrement impossible. Vos choix restent affichés.</p>
+      <button type="button" className="secondary" onClick={() => { void save(); }}>Réessayer</button>
+    </>}
+  </div>;
+}
