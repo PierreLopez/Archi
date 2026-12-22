@@ -5,7 +5,7 @@ const project = {
   address: "Rue de test", property_type: "Maison", area_m2: "80",
   estimate: { status: "draft", work_type: "full_renovation", finish_level: "standard", initial_condition: "fair" },
 };
-const path = `/projets/${project.id}/honoraires`;
+const path = `/projets/${project.id}/estimation`;
 const api = `**/api/projects/${project.id}`;
 const result = {
   price_per_m2_ht: "1200.00", budget_ht: "96000.00", vat: "19200.00", vat_rate: "0.20",
@@ -40,27 +40,21 @@ test("choix de la mission, montant et taux, puis ajustement personnalisé", asyn
   await page.getByText("Tarif travaux et TVA", {exact: true}).click();
   await page.getByLabel("TVA (%)").fill("5.5");
   await page.getByRole("combobox", { name: "Mission", exact: true }).selectOption("full");
-  await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
   await expect(page.getByText(/12\s480,00/)).toBeVisible();
-  await expect(page.getByText("13 %", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Grille · 13/)).toBeVisible();
   await expect(page.getByLabel("TVA (%)")).toHaveValue("5.5");
-  await page.getByLabel("TVA (%)").fill("20");
-  await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
   await page.getByText("Tarif travaux et TVA", {exact: true}).click();
-  await expect(page.getByText(/14\s976,00/)).toBeVisible();
+  const panel = page.locator("details.fee-details");
+  await page.getByText("Ajuster les honoraires", {exact: true}).click();
+  await expect(panel.getByText(/14\s976,00/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: test.info().outputPath("honoraires.png"), fullPage: true });
   await page.getByRole("combobox", { name: "Mode de calcul" }).selectOption("rate");
   await page.getByLabel("Taux d’honoraires (%)").fill("10");
-  await page.getByRole("button", { name: "Actualiser les honoraires" }).click();
+  await page.getByRole("button", { name: "Enregistrer les honoraires" }).click();
   await expect(page.getByText(/9\s600,00/)).toBeVisible();
-  await page.getByRole("link", { name: "Voir l’estimation", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Estimation du projet" })).toBeVisible();
+  await page.reload();
   await expect(page.getByText(/Taux personnalisé · 10/)).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Mission", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Modifier les honoraires" }).click();
-  await expect(page.getByRole("heading", { name: "Honoraires", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Taux d’honoraires (%)")).toHaveValue("10");
 });
 
 test("un forfait après changement du budget demande une décision", async ({ page }) => {
@@ -82,7 +76,7 @@ test("un forfait après changement du budget demande une décision", async ({ pa
   await expect(page.getByRole("heading", { name: "Le budget travaux a changé" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Recalculer au taux grille" })).toBeVisible();
   await page.getByRole("button", { name: "Conserver le forfait" }).click();
-  await expect(page.getByText(/8\s000,00/)).toBeVisible();
+  await expect(page.getByText(/Forfait · 8/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Le budget travaux a changé" })).toHaveCount(0);
 });
 
@@ -91,6 +85,7 @@ test("saisie directe du forfait HT", async ({ page }) => {
   await page.route(`${api}/initial-estimate`, (route) => {
     const data = route.request().postDataJSON().fee_settings;
     if (!data) return route.fulfill({ json: result });
+    if (data.mode === "grid") return route.fulfill({ json: { ...result, fees: { ...fees, settings: data } } });
     expect(data).toEqual({ mission: "design", mode: "manual", amount_ht: "7000" });
     return route.fulfill({ json: { ...result, fees: {
       ...fees, settings: data, amount_ht: "7000.00", effective_rate: "0.0729166667",
@@ -99,19 +94,20 @@ test("saisie directe du forfait HT", async ({ page }) => {
   });
   await page.goto(path);
   await page.getByRole("combobox", { name: "Mission", exact: true }).selectOption("design");
+  await page.getByText("Ajuster les honoraires", {exact: true}).click();
   await page.getByRole("combobox", { name: "Mode de calcul" }).selectOption("manual");
   await page.getByLabel("Forfait d’honoraires HT (€)").fill("7000");
-  await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
+  await page.getByRole("button", { name: "Enregistrer les honoraires" }).click();
   await expect(page.getByText(/7\s000,00/)).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Mode de calcul" })).toHaveValue("manual");
+  await expect(page.getByText(/Forfait · 7/)).toBeVisible();
 });
 
 
-test("une tentative de sortie ne perd pas le taux en cours de saisie", async ({ page }) => {
+test("une modification en cours reste disponible et protège le budget", async ({ page }) => {
   await page.route(api, (route) => route.fulfill({ json: project }));
-  await page.route(`${api}/initial-estimate`, (route) => route.fulfill({ json: result }));
+  await page.route(`${api}/initial-estimate`, (route) => route.fulfill({ json: { ...result, fees } }));
   await page.goto(path);
-  await page.getByRole("combobox", { name: "Mission", exact: true }).selectOption("full");
+  await page.getByText("Ajuster les honoraires", {exact: true}).click();
   await page.getByRole("combobox", { name: "Mode de calcul" }).selectOption("rate");
   const rate = page.getByLabel("Taux d’honoraires (%)");
   await rate.fill("12");
@@ -123,10 +119,8 @@ test("une tentative de sortie ne perd pas le taux en cours de saisie", async ({ 
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   expect(warned).toBe(true);
   await expect(rate).toHaveValue("12");
-  await expect(page).toHaveURL(/\/honoraires$/);
   await page.getByText("Tarif travaux et TVA", {exact: true}).click();
   await expect(page.getByRole("button", {name: "Actualiser l’estimation"})).toBeDisabled();
-  await expect(rate).toHaveValue("12");
   await page.getByRole("button", {name: "Annuler", exact: true}).click();
   await expect(page.getByRole("button", {name: "Actualiser l’estimation"})).toBeEnabled();
 });

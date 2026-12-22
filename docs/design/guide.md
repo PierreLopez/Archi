@@ -22,8 +22,8 @@ Les images présentent des données illustratives. Utiliser les choix et les cal
 - Garder une largeur de lecture confortable et aligner les champs et tableaux sur une grille commune.
 - Sur petit écran, replier la navigation, permettre aux cartes de revenir à la ligne et rendre les tableaux utilisables avec défilement horizontal si nécessaire. Éviter le défilement horizontal de la page entière.
 - Réserver les traits de grille architecturale à un décor discret, masqué aux lecteurs d’écran.
-- Le brouillon suit les repères Projet, Travaux, Lots, Honoraires et Estimation. La création mène à Travaux, puis les critères sauvegardés ouvrent Honoraires. Le repère Lots reste inactif jusqu’à son implémentation.
-- Présenter le budget HT, le prix au m² et les honoraires dans un bandeau commun. Garder la TVA et le TTC sur une ligne secondaire. Garder le résultat en lecture seule et relier les honoraires à leur étape d’édition. Sur Honoraires, garder le budget visible et les réglages de tarif travaux et de TVA repliables.
+- Le brouillon affiche les quatre repères de la maquette. La création mène à Travaux, puis les critères sauvegardés permettent d’ouvrir l’estimation. Le repère Lots reste inactif jusqu’à son implémentation.
+- Présenter le budget HT, le prix au m² et les honoraires dans un bandeau commun. Garder la TVA et le TTC sur une ligne secondaire. Le choix de la mission dans le résultat calcule les honoraires selon la grille. Les réglages facultatifs et les sources restent dans des volets repliables.
 
 ## Couleurs et typographie
 

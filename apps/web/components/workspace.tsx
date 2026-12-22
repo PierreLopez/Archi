@@ -12,20 +12,18 @@ import { EstimateSteps } from "./estimate-steps";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false, work = false, fees = false, estimate = false }: {
-  projectId?: string; create?: boolean; work?: boolean; fees?: boolean; estimate?: boolean;
+export function Workspace({ projectId, create = false, work = false, estimate = false }: {
+  projectId?: string; create?: boolean; work?: boolean; estimate?: boolean;
 }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
   const [busy, setBusy] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const [workReady, setWorkReady] = useState<boolean>();
-  const [feesReady, setFeesReady] = useState(false);
-  const [estimateBusy, setEstimateBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
-  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : fees ? "/honoraires" : estimate ? "/estimation" : ""}`)}`
+  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : estimate ? "/estimation" : ""}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
@@ -101,7 +99,7 @@ export function Workspace({ projectId, create = false, work = false, fees = fals
         ? <div className="estimate-flow">
             <EstimateSteps active="project" />
             <h1>Nouvelle estimation</h1>
-            <p className="flow-caption">Étape 1 sur 5 · Informations du projet</p>
+            <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
             <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
           </div>
         : loaded.projects.length ? <ul className="project-list">
@@ -113,22 +111,21 @@ export function Workspace({ projectId, create = false, work = false, fees = fals
           </ul> : <p>Aucun projet enregistré.</p>)}
       {loaded && "project" in loaded && <div className="estimate-flow">
         {loaded.project.estimate?.status === "draft" && <EstimateSteps
-          active={estimate ? "estimate" : fees ? "fees" : work ? "work" : "project"} projectId={loaded.project.id}
-          saving={unsaved || estimateBusy} feesComplete={feesReady}
+          active={estimate ? "estimate" : work ? "work" : "project"} projectId={loaded.project.id}
+          saving={unsaved}
           workComplete={workReady ?? Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
             && loaded.project.estimate.initial_condition)}
         />}
-        {(estimate || fees) ? <InitialEstimate projectId={loaded.project.id} login={login}
-          view={fees ? "fees" : "summary"} onFeesReady={setFeesReady} onBusyChange={setEstimateBusy} onDirtyChange={setUnsaved} /> : work ? (
+        {estimate ? <InitialEstimate projectId={loaded.project.id} login={login} onDirtyChange={setUnsaved} /> : work ? (
           loaded.project.estimate?.status === "draft" ? <>
             <h1>Décrire les travaux</h1>
-            <p className="flow-caption">Étape 2 sur 5 · {loaded.project.name}</p>
+            <p className="flow-caption">Étape 2 sur 4 · {loaded.project.name}</p>
             <WorkCriteriaForm key={loaded.project.id} projectId={loaded.project.id}
               initial={loaded.project.estimate} login={login} onDirtyChange={setUnsaved} onSaved={setWorkReady} />
           </> : <p role="alert">Aucun brouillon de travaux disponible.</p>
         ) : <>
           <h1>{loaded.project.name}</h1>
-          <p className="flow-caption">Étape 1 sur 5 · Informations du projet</p>
+          <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
           {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
           <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
             onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} onDirtyChange={setUnsaved} />
