@@ -30,11 +30,12 @@ const fields = [
 
 type SaveState = "idle" | "pending" | "saving" | "saved" | "error" | "expired";
 
-export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
+export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onSaved }: {
   projectId: string;
   initial: Partial<WorkCriteria>;
   login: string;
   onDirtyChange: (dirty: boolean) => void;
+  onSaved: (complete: boolean) => void;
 }) {
   const [values, setValues] = useState(initial);
   const [status, setStatus] = useState<SaveState>("idle");
@@ -72,6 +73,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
       if (!result.ok) throw new Error();
       const remaining = pending.current.size > 0;
       onDirtyChange(remaining);
+      if (!remaining) onSaved(fields.every(({ key }) => Boolean(latest.current[key])));
       setStatus(remaining ? "pending" : "saved");
     } catch {
       for (const key of changes) pending.current.add(key);

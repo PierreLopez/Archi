@@ -26,11 +26,13 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   await expect(steps.locator('[aria-current="step"]')).toContainText("Travaux");
   await expect(steps.getByText("Lots", { exact: true }).locator("..")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByRole("button", { name: "Voir l’estimation" })).toBeDisabled();
+  await expect(steps.getByRole("link", { name: "Estimation" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("radio", { name: "Rénovation complète" }).check();
   await page.getByRole("radio", { name: "Premium" }).check();
   await page.getByRole("radio", { name: "Moyen" }).check();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
+  await expect(steps.getByRole("link", { name: "Estimation" })).toBeVisible();
   await page.getByRole("radio", { name: "Rénovation partielle" }).check();
   await expect(page.getByRole("radio", { name: "Rénovation complète" })).not.toBeChecked();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");

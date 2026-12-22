@@ -19,6 +19,7 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
   const [loaded, setLoaded] = useState<Loaded>();
   const [busy, setBusy] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
+  const [workReady, setWorkReady] = useState<boolean>();
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
@@ -111,7 +112,8 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
       {loaded && "project" in loaded && <div className="estimate-flow">
         {loaded.project.estimate?.status === "draft" && <EstimateSteps
           active={estimate ? "estimate" : work ? "work" : "project"} projectId={loaded.project.id}
-          workComplete={Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
+          saving={unsaved}
+          workComplete={workReady ?? Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
             && loaded.project.estimate.initial_condition)}
         />}
         {estimate ? <InitialEstimate projectId={loaded.project.id} login={login} /> : work ? (
@@ -119,7 +121,7 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
             <h1>Décrire les travaux</h1>
             <p className="flow-caption">Étape 2 sur 4 · {loaded.project.name}</p>
             <WorkCriteriaForm key={loaded.project.id} projectId={loaded.project.id}
-              initial={loaded.project.estimate} login={login} onDirtyChange={setUnsaved} />
+              initial={loaded.project.estimate} login={login} onDirtyChange={setUnsaved} onSaved={setWorkReady} />
           </> : <p role="alert">Aucun brouillon de travaux disponible.</p>
         ) : <>
           <h1>{loaded.project.name}</h1>

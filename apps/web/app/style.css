@@ -141,7 +141,7 @@ a { color: inherit; }
 .input-unit { display: flex; align-items: stretch; }
 .input-unit input { border-top-right-radius: 0; border-bottom-right-radius: 0; min-width: 0; }
 .input-unit > span { display: grid; place-items: center; padding-inline: var(--space-3); border: 1px solid var(--color-control-border); border-left: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; }
-.flow-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
+.flow-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
 .flow-actions button { min-width: 8.5rem; }
 .estimate-flow .criteria-form [data-criterion="work_type"] > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .estimate-flow .criteria-form > fieldset:not(:first-child) { margin-top: var(--space-1); }
