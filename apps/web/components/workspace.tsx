@@ -7,13 +7,14 @@ import { announceSessionChange, observeSessionChanges } from "./session";
 
 import { ProjectForm, type Project } from "./project-form";
 import { WorkCriteriaForm } from "./work-criteria";
+import { WorkLots } from "./work-lots";
 import { InitialEstimate } from "./initial-estimate";
 import { EstimateSteps } from "./estimate-steps";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false, work = false, estimate = false }: {
-  projectId?: string; create?: boolean; work?: boolean; estimate?: boolean;
+export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false }: {
+  projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean;
 }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
@@ -23,7 +24,7 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
-  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : estimate ? "/estimation" : ""}`)}`
+  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : lots ? "/lots" : estimate ? "/estimation" : ""}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
@@ -111,12 +112,14 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
           </ul> : <p>Aucun projet enregistré.</p>)}
       {loaded && "project" in loaded && <div className="estimate-flow">
         {loaded.project.estimate?.status === "draft" && <EstimateSteps
-          active={estimate ? "estimate" : work ? "work" : "project"} projectId={loaded.project.id}
+          active={estimate ? "estimate" : lots ? "lots" : work ? "work" : "project"} projectId={loaded.project.id}
           saving={unsaved}
           workComplete={workReady ?? Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
             && loaded.project.estimate.initial_condition)}
         />}
-        {estimate ? <InitialEstimate projectId={loaded.project.id} login={login} onDirtyChange={setUnsaved} /> : work ? (
+        {estimate ? <InitialEstimate projectId={loaded.project.id} login={login} onDirtyChange={setUnsaved} /> : lots ? (
+          <WorkLots projectId={loaded.project.id} projectName={loaded.project.name} login={login} onDirtyChange={setUnsaved} />
+        ) : work ? (
           loaded.project.estimate?.status === "draft" ? <>
             <h1>Décrire les travaux</h1>
             <p className="flow-caption">Étape 2 sur 4 · {loaded.project.name}</p>

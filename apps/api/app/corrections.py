@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .estimation import CENT, Rate, WorkType, cents
+from .estimation import CENT, Price, Rate, WorkType, cents
 from .fees import Budget
 
 
@@ -15,10 +15,27 @@ class LotRule(BaseModel):
     weights: dict[WorkType, Rate]
 
 
+class LotItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: UUID
+    name: str = Field(min_length=1, max_length=120)
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    unit: str = Field(default="", max_length=16)
+    unit_price_ht: Price
+
+
 class Lot(BaseModel):
-    key: str
-    name: str
+    key: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
     amount_ht: Budget
+    mode: Literal["total", "items"] = "total"
+    items: list[LotItem] = Field(default_factory=list, max_length=100)
+
+    def set_total(self, amount: Decimal):
+        if amount != self.amount_ht:
+            self.amount_ht = amount
+            self.mode = "total"
 
 
 class CorrectionTooLarge(ValueError):
@@ -84,7 +101,7 @@ def apply_correction(
             rule = "lot_sum"
         for lot in lots:
             if lot.key == correction.lot_key:
-                lot.amount_ht = correction.amount_ht
+                lot.set_total(correction.amount_ht)
                 break
         else:
             raise LookupError("Lot introuvable")
@@ -102,7 +119,14 @@ def apply_correction(
                     weights = [Decimal(1)] * len(lots)
                     rule = "equal"
             for lot, amount in zip(lots, distribute(budget, weights), strict=True):
-                lot.amount_ht = amount
+                lot.set_total(amount)
+    return adjusted_budget(prior, lots, budget, area) | {
+        "correction": correction.model_dump(mode="json") | {"allocation": rule},
+        "allocation_weights": [item.model_dump(mode="json") for item in rules] if rules else prior.get("allocation_weights", []),
+    }
+
+
+def adjusted_budget(prior: dict, lots: list[Lot], budget: Decimal, area: Decimal) -> dict:
     if budget >= Decimal("1e22"):
         raise CorrectionTooLarge("Budget exceeds the supported range")
     vat = cents(budget * Decimal(prior["vat_rate"]))
@@ -112,8 +136,6 @@ def apply_correction(
         "vat": str(vat),
         "budget_ttc": str(cents(budget) + vat),
         "lots": [lot.model_dump(mode="json") for lot in lots],
-        "correction": correction.model_dump(mode="json") | {"allocation": rule},
         "source_unit_price": prior.get("source_unit_price", prior["price_per_m2_ht"]),
-        "allocation_weights": [item.model_dump(mode="json") for item in rules] if rules else prior.get("allocation_weights", []),
         "adjusted": True,
     }

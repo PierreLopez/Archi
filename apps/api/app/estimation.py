@@ -60,7 +60,13 @@ class Rules(BaseModel):
     reference_limit: int = Field(ge=1, le=5)
 
 
-class Reference(BaseModel):
+class ReferenceCosts(BaseModel):
+    final_ht: Price | None = None
+    quotes_ht: Price | None = None
+    retained_ht: Price | None = None
+
+
+class Reference(ReferenceCosts):
     id: str
     name: str
     completed_on: date | None = None
@@ -71,9 +77,7 @@ class Reference(BaseModel):
     municipality: str | None = None
     department: str | None = None
     region: str | None = None
-    final_ht: Price | None = None
-    quotes_ht: Price | None = None
-    retained_ht: Price | None = None
+    lot_costs: dict[str, ReferenceCosts] = Field(default_factory=dict)
 
 
 class Comparable(BaseModel):

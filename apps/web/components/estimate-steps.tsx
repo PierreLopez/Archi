@@ -1,9 +1,9 @@
-type Step = "project" | "work" | "estimate";
+type Step = "project" | "work" | "lots" | "estimate";
 
 const steps = [
   { key: "project", label: "Projet", suffix: "" },
   { key: "work", label: "Travaux", suffix: "/travaux" },
-  { key: "lots", label: "Lots", suffix: null },
+  { key: "lots", label: "Lots", suffix: "/lots" },
   { key: "estimate", label: "Estimation", suffix: "/estimation" },
 ] as const;
 
@@ -14,7 +14,7 @@ export function EstimateSteps({ active, projectId, workComplete = false, saving 
     <ol>{steps.map(({ key, label, suffix }, index) => {
       const current = key === active;
       const done = !current && ((key === "project" && !!projectId) || (key === "work" && workComplete));
-      const next = projectId && suffix !== null && !current && (key !== "estimate" || (workComplete && !saving));
+      const next = projectId && !current && ((key !== "lots" && key !== "estimate") || (workComplete && !saving));
       const content = <><span className="step-number" aria-hidden="true">{done ? "✓" : index + 1}</span><span>{label}</span></>;
       return <li key={key} data-current={current || undefined} data-done={done || undefined}>
         {next
