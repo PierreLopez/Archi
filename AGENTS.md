@@ -1,6 +1,6 @@
 # Développement d’Archi
 
-Lire README.md, docs/architecture.md, DESIGN.md et l’issue concernée avant de modifier le projet.
+Lire README.md, docs/architecture.md, DESIGN.md et l’issue concernée avant de modifier le projet. Pour toute modification visuelle, lire aussi docs/design/guide.md et consulter les images de référence indiquées pour l’US.
 
 ## Rôles
 
@@ -28,3 +28,7 @@ Limiter la revue aux écrans concernés. Utiliser les captures et résultats QA 
 ## Livraison
 
 Travailler sur une branche dédiée. Documenter le SHA testé, les commandes, les résultats et les limites. Signaler rapidement les échecs avec le scénario et la preuve utile. Garder la PR en brouillon tant qu’un contrôle requis échoue ou manque, ou qu’un défaut bloquant demeure. La fusion appartient au mainteneur.
+
+## Références visuelles
+
+Utiliser les variables de docs/design/tokens.css comme référence initiale lors de leur intégration au web. Réutiliser les composants communs. Pour les écrans concernés, joindre à la PR des captures ordinateur et mobile et décrire les écarts aux maquettes. Si une capture manque, le signaler dans la PR. Les US font foi pour les données et le comportement.

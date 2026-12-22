@@ -12,3 +12,7 @@ Lire DESIGN.md et les critères de l’issue. Examiner les écrans affectés sur
 Rapporter les observations avec écran, état, preuve et conséquence. Prioriser les corrections de P0 à P3 avec critères d’acceptation. Distinguer les défauts observés des suggestions esthétiques. Indiquer les limites.
 
 Cette revue ne modifie aucun fichier. Les corrections sont ensuite traitées par l’agent principal dans le périmètre de la tâche.
+
+## Comparaison aux maquettes
+
+Lire docs/design/guide.md et ouvrir les images associées à l’US. Comparer les captures ordinateur et mobile avec la composition, la hiérarchie, les couleurs et les composants de référence. Vérifier les variables partagées. Rapporter les écarts constatés et les limites des captures disponibles. Les US font foi pour les valeurs et les comportements métier.

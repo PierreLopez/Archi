@@ -1,6 +1,15 @@
-# Direction graphique
+# Direction graphique d’Archi
 
-L’interface est en français. Elle s’inspire d’un atelier d’architecture contemporain, avec une composition claire, des surfaces ivoire, des textes brun profond et des accents terre cuite. Les lignes fines et les grilles discrètes évoquent le dessin architectural.
+L’interface est en français. Elle évoque un atelier d’architecture contemporain, avec des surfaces ivoire, des textes brun profond, des accents terre cuite et une grille discrète.
+
+## Références visuelles
+
+- [Parcours en quatre étapes](docs/design/parcours-estimation.png) — création, travaux, lots, résultat.
+- [Écrans de travail](docs/design/ecrans-travail.png) — détail des lots, comparables, règles et historique.
+- [Guide d’implémentation](docs/design/guide.md) — correspondance des US, composants, états et règles adaptatives.
+- [Variables CSS de référence](docs/design/tokens.css) — valeurs initiales à utiliser pour les composants.
+
+Les images guident la composition et la hiérarchie. Les critères fonctionnels des US et les règles tarifaires enregistrées prévalent pour les libellés, montants, statuts et calculs. Le nom affiché est Archi. Le résultat principal présente un montant unique conformément à l’US 3.
 
 ## Principes
 
@@ -8,8 +17,8 @@ L’interface est en français. Elle s’inspire d’un atelier d’architecture
 - Guider la saisie par étapes avec des libellés explicites et des choix visibles.
 - Préserver les données lors du retour à une étape précédente.
 - Distinguer estimation automatique, montant retenu et version courante.
-- Prévoir des états de chargement, erreur, vide et sauvegarde.
+- Prévoir les états de chargement, erreur, vide et sauvegarde.
 - Maintenir un focus visible, des contrôles accessibles au clavier et des contrastes lisibles.
 - Adapter la disposition aux petits écrans et respecter la réduction des animations.
 
-Les maquettes validées par le produit servent de référence visuelle. Les couleurs exactes et composants seront précisés pendant le scaffold.
+Pour chaque écran modifié, consulter la maquette correspondante et documenter les écarts dans la PR. Voir AGENTS.md pour la vérification.
