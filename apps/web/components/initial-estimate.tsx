@@ -26,6 +26,59 @@ function amount(value: string) {
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
+function ComparableRows({ items }: { items: Comparable[] }) {
+  return <ul className="comparable-list">
+    {items.map((item) => <li key={item.id}>
+      <div>
+        <strong>{item.name}</strong>
+        <small>{item.date ? dateFR.format(new Date(item.date + "T00:00:00Z")) : "Date inconnue"} · {sources[item.source]}</small>
+        {item.missing.length > 0 && <small>Critères incomplets</small>}
+      </div>
+      <div className="comparable-figures">
+        <strong>{amount(item.price_per_m2_ht)}/m²</strong>
+        <small>Similarité {pct(item.score)}</small>
+      </div>
+    </li>)}
+  </ul>;
+}
+
+function EstimateSources({ result }: { result: Result }) {
+  const count = result.comparables.length;
+  return <details className="estimate-sources">
+    <summary>Sources du calcul</summary>
+    {result.source === "mixed" && <div className="source-weights" aria-hidden="true">
+      <span style={{ flexGrow: Number(result.grid_weight) }} />
+      <span style={{ flexGrow: Number(result.comparable_weight) }} />
+    </div>}
+    <table className="source-table" aria-label="Pondération des sources">
+      <thead><tr><th scope="col">Source</th><th scope="col">€/m² HT</th><th scope="col">Poids</th></tr></thead>
+      <tbody>
+        {result.source === "manual" ? (
+          <tr><th scope="row">Tarif manuel</th><td>{amount(result.price_per_m2_ht)}</td><td>100 %</td></tr>
+        ) : <>
+          {result.grid_price !== null && <tr>
+            <th scope="row">Grille {result.rule_source === "personal" ? "personnalisée" : "par défaut"}</th>
+            <td>{amount(result.grid_price)}</td><td>{pct(result.grid_weight)}</td>
+          </tr>}
+          {result.comparable_price !== null && <tr>
+            <th scope="row">Comparables</th><td>{amount(result.comparable_price)}</td>
+            <td>{pct(result.comparable_weight)}</td>
+          </tr>}
+        </>}
+      </tbody>
+    </table>
+    {result.source === "grid" && <p className="source-note">Aucun comparable exploitable</p>}
+    {count > 0 && <details className="source-references">
+      <summary>{count} {count === 1 ? "chantier retenu" : "chantiers retenus"}</summary>
+      <ComparableRows items={result.comparables.slice(0, 3)} />
+      {count > 3 && <details className="source-references">
+        <summary>{count - 3} {count === 4 ? "autre chantier" : "autres chantiers"}</summary>
+        <ComparableRows items={result.comparables.slice(3)} />
+      </details>}
+    </details>}
+  </details>;
+}
+
 export function InitialEstimate({ projectId, login }: { projectId: string; login: string }) {
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<string>();
@@ -107,34 +160,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
         <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
-      <details className="estimate-sources">
-        <summary>Voir les sources du calcul</summary>
-        {result.source === "manual" && <p>Tarif saisi pour ce projet. Il est utilisé seul.</p>}
-        {result.source === "grid" && <p>Aucun comparable exploitable. Le prix provient intégralement de la grille.</p>}
-        {result.source !== "manual" && result.grid_price && <p>
-          Grille {result.rule_source === "personal" ? "personnalisée" : "par défaut"}
-          {" · "}{amount(result.grid_price)} / m² HT · {pct(result.grid_weight)} du calcul
-        </p>}
-        {result.comparable_price && <p>
-          Moyenne pondérée des comparables · {amount(result.comparable_price)} / m² HT · {pct(result.comparable_weight)} du calcul
-        </p>}
-        {result.comparables.length > 0 && <ul className="comparable-list">
-          {result.comparables.slice(0, 3).map((item) => <li key={item.id}>
-            <strong>{item.name}</strong>
-            <span>{item.date ? dateFR.format(new Date(item.date + "T00:00:00Z")) : "Date indisponible"} · {sources[item.source]}</span>
-            <span>{amount(item.price_per_m2_ht)} / m² HT · Similarité {pct(item.score)}</span>
-            {item.missing.length > 0 && <span>Certains critères de comparaison sont manquants.</span>}
-          </li>)}
-        </ul>}
-        {result.comparables.length > 3 && <details>
-          <summary>Autres comparables utilisés</summary>
-          <ul className="comparable-list">{result.comparables.slice(3).map((item) => <li key={item.id}>
-            <strong>{item.name}</strong>
-            <span>{item.date ? dateFR.format(new Date(item.date + "T00:00:00Z")) : "Date indisponible"} · {sources[item.source]}</span>
-            <span>{amount(item.price_per_m2_ht)} / m² HT · Similarité {pct(item.score)}</span>
-          </li>)}</ul>
-        </details>}
-      </details>
+      <EstimateSources result={result} />
     </>}
     {(result || error === "tariff_missing") && <form className="estimate-options" method="post" onSubmit={submit}>
       <label className="inline-choice"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />

@@ -23,10 +23,16 @@ test("résultat, montant unique, TVA et détail des sources", async ({ page }) =
   await expect(page.getByText(/100\s800,00/)).toBeVisible();
   await expect(page.getByText(/120\s960,00/)).toBeVisible();
   await expect(page.getByText("Estimation provisoire")).toBeVisible();
-  await page.getByText("Voir les sources du calcul").click();
+  await page.getByText("Sources du calcul").click();
+  const weights = page.getByRole("table", { name: "Pondération des sources" });
+  await expect(weights.getByRole("row", { name: /Grille par défaut.*70/ })).toBeVisible();
+  await expect(weights.getByRole("row", { name: /Comparables.*30/ })).toBeVisible();
+  await expect(page.getByText("Atelier comparable")).toBeHidden();
+  await weights.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("sources-resume.png"), fullPage: true });
+  await page.getByText("1 chantier retenu").click();
   await expect(page.getByText("Atelier comparable")).toBeVisible();
   await expect(page.getByText(/2022.*Coût final/)).toBeVisible();
-  await expect(page.getByText(/70\s% du calcul/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: test.info().outputPath("estimation.png"), fullPage: true });
 });
@@ -48,8 +54,8 @@ test("absence de tarif et saisie manuelle avec TVA modifiée", async ({ page }) 
   await page.getByLabel("TVA (%)").fill("10");
   await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
   await expect(page.getByText(/132\s000,00/)).toBeVisible();
-  await page.getByText("Voir les sources du calcul").click();
-  await expect(page.getByText(/Tarif saisi pour ce projet/)).toBeVisible();
+  await page.getByText("Sources du calcul").click();
+  await expect(page.getByRole("row", { name: /Tarif manuel.*100/ })).toBeVisible();
 });
 
 test("échec récupérable et grille seule avec un montant long", async ({ page }) => {
@@ -66,7 +72,7 @@ test("échec récupérable et grille seule avec un montant long", async ({ page 
   await expect(page.getByRole("main").getByRole("alert")).toContainText("échoué");
   await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page.getByText(/123\s456\s789\s012\s345,67/)).toBeVisible();
-  await page.getByText("Voir les sources du calcul").click();
+  await page.getByText("Sources du calcul").click();
   await expect(page.getByText(/Aucun comparable exploitable/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
