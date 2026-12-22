@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -15,6 +15,7 @@ from .estimation import (
     Criteria, MissingTariff, Price, Rate, Reference, Rules, cents, initial_estimate,
 )
 
+from .corrections import Correction, CorrectionTooLarge, LotRule, apply_correction, split_lots
 from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
 
 app = FastAPI(title="Archi API", version="0.1.0")
@@ -308,6 +309,7 @@ class CalculateInitial(BaseModel):
     use_grid: bool = False
     fee_settings: FeeSettings | None = None
     fee_decision: FeeDecision | None = None
+    correction: Correction | None = None
 
 
 def database_rows(path: str, token: str, params: dict):
@@ -366,8 +368,66 @@ def save_version(
     return response.json() is True
 
 
+def estimate_versions(project_id: UUID, token: str, **filters):
+    return database_rows("estimate_versions", token, {
+        "select": "id,inputs,result,created_at", "project_id": f"eq.{project_id}", **filters,
+    })
+
+
+def version_summary(row: dict) -> dict:
+    result = row["result"]
+    correction = result.get("correction")
+    return {
+        "id": str(row["id"]), "created_at": row["created_at"],
+        "budget_ht": result["budget_ht"], "price_per_m2_ht": result["price_per_m2_ht"],
+        "comment": correction["comment"] if correction else "",
+        "target": correction["target"] if correction else None,
+        "source": result["source"],
+    }
+
+
+def lot_rules(token: str) -> list[LotRule]:
+    values, _ = load_rule_values(token)
+    return [LotRule.model_validate(item) for item in values.get("lot_fallback", [])]
+
+
+def result_with_versions(project_id: UUID, token: str, row: dict, criteria: Criteria):
+    initial = estimate_versions(project_id, token, order="id.asc", limit=1)[0]
+    result = row["result"]
+    delta = Decimal(result["budget_ht"]) - Decimal(initial["result"]["budget_ht"])
+    initial_budget = Decimal(initial["result"]["budget_ht"])
+    options = result.get("lots") or [
+        item.model_dump(mode="json") for item in split_lots(
+            Decimal(result["budget_ht"]), criteria.work_type, lot_rules(token),
+        )
+    ]
+    return private_json(result | {
+        "version": version_summary(row), "initial": version_summary(initial),
+        "difference_ht": str(delta), "difference_rate": str(delta / initial_budget) if initial_budget else None,
+        "lot_options": options,
+    })
+
+
+@app.get("/api/projects/{project_id}/estimate-versions")
+def correction_history(
+    project_id: UUID, identity: Annotated[Identity, Depends(require_identity)],
+    before: Annotated[int | None, Query(gt=0)] = None,
+):
+    token = identity.token
+    if not database_rows("projects", token, {"select": "id", "id": f"eq.{project_id}"}):
+        raise HTTPException(404, "Projet introuvable")
+    filters = {"id": f"lt.{before}"} if before is not None else {}
+    rows = estimate_versions(project_id, token, order="id.desc", limit=21, **filters,
+                             **{"result->correction": "not.is.null"})
+    versions = [version_summary(row) for row in rows[:20]]
+    return private_json({"versions": versions, "before": versions[-1]["id"] if len(rows) > 20 else None})
+
+
 @app.post("/api/projects/{project_id}/initial-estimate", dependencies=[Depends(same_origin)])
-def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annotated[Identity, Depends(require_identity)]):
+def calculate_initial(
+    project_id: UUID, data: CalculateInitial, identity: Annotated[Identity, Depends(require_identity)],
+    with_versions: Annotated[bool, Header(alias="X-Archi-Versions")] = False,
+):
     token = identity.token
     rows = database_rows("projects", token, {
         "select": f"area_m2,address,estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}",
@@ -379,28 +439,44 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
     if not draft or draft["status"] != "draft" or any(draft.get(key) is None for key in WORK_FIELDS.split(",")):
         raise HTTPException(409, {"code": "criteria_missing", "message": "Complétez les critères des travaux."})
     criteria = Criteria.model_validate({"area_m2": project["area_m2"], "address": project["address"], **draft})
-    previous = database_rows("estimate_versions", token, {
-        "select": "id,inputs,result", "project_id": f"eq.{project_id}", "order": "id.desc", "limit": 1,
-    })
+    previous = estimate_versions(project_id, token, order="id.desc", limit=1)
     last = previous[0] if previous else None
     if data.fee_settings is not None and data.fee_decision is not None:
         raise HTTPException(422, "Choisissez une seule modification des honoraires")
     same_inputs = last is not None and Criteria.model_validate(last["inputs"]) == criteria
     recalculate_works = not same_inputs or data.manual_price is not None or data.use_grid
     fee_action = data.fee_settings is not None or data.fee_decision is not None
-    if last and not recalculate_works and data.vat_rate is None and not fee_action:
-        return private_json(last["result"])
-
     prior = last["result"] if last else {}
+    correction = data.correction
+    if correction:
+        if fee_action or data.vat_rate is not None or data.manual_price is not None or data.use_grid:
+            raise HTTPException(422, "Enregistrez une seule correction à la fois")
+        saved_correction = prior.get("correction", {})
+        if same_inputs and all(saved_correction.get(key) == value
+                               for key, value in correction.model_dump(mode="json").items()):
+            return result_with_versions(project_id, token, last, criteria) if with_versions else private_json(prior)
+        if not same_inputs or str(correction.base_version_id) != str(last["id"]):
+            raise HTTPException(409, {"code": "draft_changed", "message": "Le résultat a changé. Actualisez-le."})
+    elif last and not recalculate_works and data.vat_rate is None and not fee_action:
+        return result_with_versions(project_id, token, last, criteria) if with_versions else private_json(prior)
+
     vat_rate = data.vat_rate
     if vat_rate is None and "vat_rate" in prior:
         vat_rate = Decimal(prior["vat_rate"])
     rule_values = None
     try:
-        if recalculate_works:
+        if correction:
+            lots = prior.get("lots", [])
+            use_fallback = (correction.target == "lot" and not lots) or (
+                correction.target != "lot" and lots
+                and all(Decimal(lot["amount_ht"]) == 0 for lot in lots)
+            )
+            fallback = lot_rules(token) if use_fallback else []
+            snapshot = apply_correction(prior, correction, criteria.area_m2, criteria.work_type, fallback)
+        elif recalculate_works:
             manual = None if data.use_grid else data.manual_price
             if manual is None and not data.use_grid and prior.get("source") == "manual":
-                manual = Decimal(prior["price_per_m2_ht"])
+                manual = Decimal(prior.get("source_unit_price", prior["price_per_m2_ht"]))
             rule_values, rule_source = load_rule_values(token)
             effective_rules = Rules.model_validate(rule_values)
             references = load_cost_references(token) if manual is None else []
@@ -412,6 +488,7 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
             budget = Decimal(prior["budget_ht"])
             vat = cents(budget * vat_rate)
             snapshot = prior | {"vat_rate": str(vat_rate), "vat": str(vat), "budget_ttc": str(budget + vat)}
+            snapshot.pop("correction", None)
 
         existing = ArchitectFees.model_validate(prior["fees"]) if prior.get("fees") else None
         settings = data.fee_settings or (existing.settings if existing else None)
@@ -437,6 +514,10 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
             snapshot["fees"] = calculate_fees(
                 settings, criteria.area_m2, budget, Decimal(snapshot["vat_rate"]), bands, source, confirmed_budget,
             ).model_dump(mode="json")
+    except CorrectionTooLarge as exc:
+        raise HTTPException(422, "Le budget total dépasse le montant autorisé") from exc
+    except LookupError as exc:
+        raise HTTPException(422, "Ce lot n’est plus disponible") from exc
     except MissingTariff as exc:
         raise HTTPException(409, {"code": "tariff_missing", "message": "Aucun tarif pour ces critères."}) from exc
     except (ValidationError, ValueError) as exc:
@@ -445,6 +526,13 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
     stored = save_version(project_id, identity.user_id, criteria, snapshot, last["id"] if last else None)
     if not stored:
         raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})
+    if with_versions:
+        saved_filter = {"result->correction->>request_id": f"eq.{correction.request_id}"} if correction else {}
+        saved = estimate_versions(project_id, token, order="id.desc", limit=1, **saved_filter)
+        if not saved:
+            raise HTTPException(503, "Version enregistrée indisponible")
+        row = saved[0]
+        return result_with_versions(project_id, token, row, Criteria.model_validate(row["inputs"]))
     return private_json(snapshot)
 
 
