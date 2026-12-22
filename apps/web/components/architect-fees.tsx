@@ -44,25 +44,23 @@ export function ArchitectFeesForm({ fees, busy, onSave, onDirty, onCancel }: {
 
   return <form className="estimate-options fee-options" method="post" onSubmit={submit}>
     <fieldset disabled={busy}>
-      <fieldset disabled={busy}>
       <label>Mode de calcul
-          <select className="archi-select" value={mode} onChange={(e) => { setMode(e.target.value as FeeMode); onDirty(); }}>
-            {Object.entries(feeModeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
-        </label>
-        {mode === "rate" && <label>Taux d’honoraires (%)
-          <input type="number" min="0" max="100" step="0.0001" inputMode="decimal" required
-            value={rate} onChange={(e) => { setRate(e.target.value); onDirty(); }} />
-        </label>}
-        {mode === "manual" && <label>Forfait d’honoraires HT (€)
-          <input type="number" min="0" step="0.01" inputMode="decimal" required
-            value={amount} onChange={(e) => { setAmount(e.target.value); onDirty(); }} />
-        </label>}
-        <div className="fee-form-actions">
-          <button type="submit">Enregistrer les honoraires</button>
-          {onCancel && <button className="secondary" type="button" onClick={onCancel}>Annuler</button>}
-        </div>
-      </fieldset>
+        <select className="archi-select" value={mode} onChange={(e) => { setMode(e.target.value as FeeMode); onDirty(); }}>
+          {Object.entries(feeModeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </label>
+      {mode === "rate" && <label>Taux d’honoraires (%)
+        <input type="number" min="0" max="100" step="0.0001" inputMode="decimal" required
+          value={rate} onChange={(e) => { setRate(e.target.value); onDirty(); }} />
+      </label>}
+      {mode === "manual" && <label>Forfait d’honoraires HT (€)
+        <input type="number" min="0" step="0.01" inputMode="decimal" required
+          value={amount} onChange={(e) => { setAmount(e.target.value); onDirty(); }} />
+      </label>}
+      <div className="fee-form-actions">
+        <button type="submit">Enregistrer les honoraires</button>
+        {onCancel && <button className="secondary" type="button" onClick={onCancel}>Annuler</button>}
+      </div>
     </fieldset>
   </form>;
 }
