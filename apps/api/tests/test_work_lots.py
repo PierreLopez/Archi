@@ -117,4 +117,7 @@ def test_a_global_correction_preserves_unchanged_details_and_versions_changed_on
         "request_id": str(uuid4()), "base_version_id": same["version"]["id"], "target": "budget", "amount_ht": "210",
     }}).json()
     assert changed["lots"][0]["mode"] == "total"
-    assert detailed["lots"][0]["items"][0]["name"] == "Installation"
+    assert changed["lots"][0]["items"] == detailed["lots"][0]["items"]
+    restored = post({"lot_sheet": edit(changed["version"]["id"], changed["lots"])}).json()
+    assert restored["budget_ht"] == "210.00"
+    assert restored["lots"][0]["items"][0]["name"] == "Installation"

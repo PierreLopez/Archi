@@ -36,7 +36,6 @@ class Lot(BaseModel):
         if amount != self.amount_ht:
             self.amount_ht = amount
             self.mode = "total"
-            self.items = []
 
 
 class CorrectionTooLarge(ValueError):

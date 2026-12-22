@@ -284,7 +284,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
               onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
           </>}
           {result.lots?.some(lot => lot.mode === "items") && (
-            <p className="fee-hint">Une correction depuis ce volet remplace les postes des lots dont le montant change.</p>
+            <p className="fee-hint">Les lots dont le montant change repassent en montant global. Leurs postes restent disponibles.</p>
           )}
           <CorrectionForm version={result.version} lots={result.lot_conflict ? [] : result.lot_options ?? []} disabled={busy || feeDirty || workDirty || error === "draft_changed"}
             onChange={() => { setCorrectionDirty(true); setChangedSinceRequest(true); }}

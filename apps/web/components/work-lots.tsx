@@ -12,6 +12,31 @@ type Plan = {
   lot_references: Record<string, Reference[]>; fees?: Fees; lots?: Lot[]; lot_plan_initialized?: boolean;
 };
 type Sheet = { request_id: string; base_version_id: string; lots: Lot[]; comment: string };
+type Draft = { base: Lot[]; local: Lot[] };
+type LotConflict = { key: string; name: string; local: Lot | undefined };
+
+function mergeDraft(draft: Draft, latest: Lot[]) {
+  const local = new Map(draft.local.map(lot => [lot.key, lot]));
+  const base = new Map(draft.base.map(lot => [lot.key, lot]));
+  const current = new Map(latest.map(lot => [lot.key, lot]));
+  const same = (left?: Lot, right?: Lot) => JSON.stringify(left) === JSON.stringify(right);
+  const conflicts: LotConflict[] = [];
+  for (const key of new Set([...base.keys(), ...local.keys()])) {
+    const original = base.get(key);
+    const edited = local.get(key);
+    const recent = current.get(key);
+    if (same(original, edited) || same(edited, recent)) continue;
+    if (!same(original, recent)) {
+      conflicts.push({ key, name: edited?.name ?? original?.name ?? recent?.name ?? key, local: edited });
+    } else if (edited) {
+      current.set(key, edited);
+    } else {
+      current.delete(key);
+    }
+  }
+  return { lots: [...current.values()], conflicts };
+}
+
 
 const currency = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "UTC" });
@@ -105,6 +130,7 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
   const [plan, setPlan] = useState<Plan>();
   const [lots, setLots] = useState<Lot[]>([]);
   const [comment, setComment] = useState("");
+  const [conflicts, setConflicts] = useState<LotConflict[]>([]);
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -121,7 +147,7 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
     return () => window.removeEventListener("beforeunload", protect);
   }, [editing, onDirtyChange]);
 
-  const request = useCallback(async (sheet?: Sheet, keepDraft = false, signal?: AbortSignal) => {
+  const request = useCallback(async (sheet?: Sheet, draft?: Draft, signal?: AbortSignal) => {
     setBusy(true);
     setError(undefined);
     try {
@@ -142,7 +168,13 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
         attempted.current = undefined;
         return;
       }
-      if (!keepDraft) setLots(next.lot_options);
+      if (draft) {
+        const merged = mergeDraft(draft, next.lot_options);
+        setLots(merged.lots);
+        setConflicts(merged.conflicts);
+      } else {
+        setLots(next.lot_options);
+      }
     } catch {
       if (!signal?.aborted) setError("unavailable");
     } finally {
@@ -153,7 +185,7 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void request(undefined, false, controller.signal);
+    void request(undefined, undefined, controller.signal);
     return () => controller.abort();
   }, [request]);
   useEffect(() => {
@@ -187,13 +219,14 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!plan || busy || invalidDetail || blocked || error === "draft_changed") return;
+    if (!plan || busy || invalidDetail || blocked || conflicts.length || error === "draft_changed") return;
     if (!dirty && (plan.lot_plan_initialized || plan.lots?.length)) {
       window.location.assign(resultUrl);
       return;
     }
     const sheet = attempted.current ?? {
-      request_id: crypto.randomUUID(), base_version_id: plan.version.id, lots, comment,
+      request_id: crypto.randomUUID(), base_version_id: plan.version.id,
+      lots: lots.map(lot => lot.mode === "items" ? lot : { ...lot, items: [] }), comment,
     };
     attempted.current = sheet;
     void request(sheet).then(() => { if (!attempted.current) setSaved(true); });
@@ -211,8 +244,21 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
       <button type="button" className="secondary" disabled={busy} onClick={() => {
         attempted.current = undefined;
         setDirty(true);
-        void request(undefined, Boolean(plan));
+        void request(undefined, plan ? { base: plan.lot_options, local: lots } : undefined);
       }}>Reprendre ma saisie sur la version actuelle</button>
+    </div>}
+    {conflicts.length > 0 && <div className="fee-decision">
+      <p role="alert">Lots modifiés aussi dans une autre version : {conflicts.map(conflict => conflict.name).join(", ")}.</p>
+      <button type="button" className="secondary" onClick={() => { setConflicts([]); }}>Garder la dernière version pour ces lots</button>
+      <button type="button" className="secondary" onClick={() => {
+        const kept = new Map(lots.map(lot => [lot.key, lot]));
+        for (const conflict of conflicts) {
+          if (conflict.local) kept.set(conflict.key, conflict.local);
+          else kept.delete(conflict.key);
+        }
+        update([...kept.values()]);
+        setConflicts([]);
+      }}>Garder ma saisie pour ces lots</button>
     </div>}
     {error === "unavailable" && <p role="alert">{plan ? "Version non confirmée. Votre saisie est toujours disponible." : "Impossible de charger les lots."}</p>}
     {error === "unavailable" && !plan && <button type="button" className="secondary" disabled={busy}
@@ -226,9 +272,9 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
       const details = (event.target as HTMLElement).closest("details");
       if (details) details.open = true;
     }}>
-      <fieldset className="work-lots-fields" disabled={busy}>
+      <fieldset className="work-lots-fields" disabled={busy || conflicts.length > 0}>
         <div className="work-lot-list">
-          {lots.map(lot => <LotRow key={lot.key} lot={lot} references={plan.lot_references[lot.key] ?? []}
+          {lots.map(lot => <LotRow key={lot.key} lot={lot} references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
             onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
             onRemove={() => update(lots.filter(existing => existing.key !== lot.key))} />)}
         </div>
@@ -250,7 +296,7 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
             onChange={event => { setComment(event.target.value); setDirty(true); attempted.current = undefined; }} /></label>
         </details>
         <div className="flow-actions">
-          <button type="submit" disabled={invalidDetail || blocked || error === "draft_changed"}>
+          <button type="submit" disabled={invalidDetail || blocked || conflicts.length > 0 || error === "draft_changed"}>
             {busy ? "Enregistrement…" : error === "unavailable" && attempted.current ? "Réessayer l’enregistrement" : "Voir l’estimation"} <span aria-hidden="true">→</span>
           </button>
         </div>

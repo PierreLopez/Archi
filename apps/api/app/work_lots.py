@@ -82,10 +82,17 @@ def propose_lots(
 
 def apply_lot_sheet(prior: dict, sheet: LotSheet, criteria: Criteria, plan: LotPlan | None) -> dict:
     lots = []
+    previous_items = {lot["key"]: lot.get("items", []) for lot in prior.get("lots", [])}
     for lot in sheet.lots:
-        items = lot.items if lot.mode == "items" else []
-        amount = sum((cents(item.quantity * item.unit_price_ht) for item in items), ZERO) if items else lot.amount_ht
-        lots.append(lot.model_copy(update={"name": lot.name.strip(), "amount_ht": cents(amount), "items": items}))
+        if lot.mode == "items":
+            amount = sum((cents(item.quantity * item.unit_price_ht) for item in lot.items), ZERO)
+            items = lot.items
+        else:
+            amount = lot.amount_ht
+            items = previous_items.get(lot.key, [])
+        lots.append(Lot.model_validate(lot.model_dump() | {
+            "name": lot.name.strip(), "amount_ht": cents(amount), "items": items,
+        }))
     if plan and plan.conflict:
         suggested = {lot.key: lot.amount_ht for lot in plan.lots}
         if suggested == {lot.key: lot.amount_ht for lot in lots}:

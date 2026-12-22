@@ -101,3 +101,48 @@ test("une répartition conflictuelle demande un changement avant validation", as
   await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
   await expect(next).toBeEnabled();
 });
+
+for (const sameLot of [false, true]) {
+  test(sameLot ? "une modification concurrente du même lot demande un choix" : "la reprise conserve les modifications faites sur un autre lot", async ({ page }) => {
+    let concurrent = false;
+    let saved = false;
+    const updated = sheet.map(lot => ({
+      ...lot, amount_ht: lot.key === "electricity" ? (sameLot ? "1500.00" : lot.amount_ht) : "3200.00",
+    }));
+    await page.route(api, route => route.fulfill({ json: project }));
+    await page.route(`${api}/initial-estimate`, route => {
+      const { lot_sheet } = route.request().postDataJSON();
+      if (!lot_sheet) return route.fulfill({
+        json: concurrent ? { ...plan, version: { ...baseline, id: "2" }, lot_options: updated } : plan,
+      });
+      if (!concurrent) {
+        expect(lot_sheet.base_version_id).toBe("1");
+        concurrent = true;
+        return route.fulfill({ status: 409, json: { detail: { code: "draft_changed" } } });
+      }
+      expect(lot_sheet.base_version_id).toBe("2");
+      expect(lot_sheet.lots).toMatchObject([
+        { key: "electricity", amount_ht: "500" },
+        { key: "plumbing", amount_ht: "3200.00" },
+      ]);
+      saved = true;
+      return route.fulfill({ json: plan });
+    });
+    await page.goto(`${path}/lots`);
+    await page.locator("summary").filter({ hasText: "Électricité" }).click();
+    await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
+    const submit = page.getByRole("button", { name: "Voir l’estimation" });
+    await submit.click();
+    await page.getByRole("button", { name: "Reprendre ma saisie sur la version actuelle" }).click();
+    if (sameLot) {
+      await expect(page.getByText(/Lots modifiés aussi dans une autre version.*Électricité/)).toBeVisible();
+      await expect(submit).toBeDisabled();
+      await page.getByRole("button", { name: "Garder ma saisie pour ces lots" }).click();
+    }
+    await expect(page.getByRole("spinbutton", { name: "Montant du lot HT" })).toHaveValue("500");
+    await expect(page.locator("summary").filter({ hasText: "Plomberie" })).toContainText(/3\s200,00/);
+    await submit.click();
+    await expect(page).toHaveURL(/\/estimation$/);
+    expect(saved).toBe(true);
+  });
+}
