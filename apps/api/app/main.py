@@ -15,8 +15,9 @@ from .estimation import (
     Criteria, MissingTariff, Price, Rate, Reference, Rules, cents, initial_estimate,
 )
 
-from .corrections import Correction, CorrectionTooLarge, LotRule, apply_correction, split_lots
+from .corrections import Correction, CorrectionTooLarge, LotRule, apply_correction
 from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
+from .work_lots import LotPlan, LotSheet, UnresolvedAllocation, apply_lot_sheet, propose_lots
 
 app = FastAPI(title="Archi API", version="0.1.0")
 bearer = HTTPBearer(auto_error=False)
@@ -310,6 +311,7 @@ class CalculateInitial(BaseModel):
     fee_settings: FeeSettings | None = None
     fee_decision: FeeDecision | None = None
     correction: Correction | None = None
+    lot_sheet: LotSheet | None = None
 
 
 def database_rows(path: str, token: str, params: dict):
@@ -391,20 +393,35 @@ def lot_rules(token: str) -> list[LotRule]:
     return [LotRule.model_validate(item) for item in values.get("lot_fallback", [])]
 
 
+def build_lot_plan(result: dict, criteria: Criteria, token: str) -> LotPlan | None:
+    if result.get("lot_plan_initialized") or result.get("lots"):
+        return None
+    values, _ = load_rule_values(token)
+    weights = [LotRule.model_validate(item) for item in values.get("lot_fallback", [])]
+    if not weights:
+        return None
+    return propose_lots(criteria, Decimal(result["budget_ht"]), weights, Rules.model_validate(values),
+                        load_cost_references(token))
+
+
 def result_with_versions(project_id: UUID, token: str, row: dict, criteria: Criteria):
     initial = estimate_versions(project_id, token, order="id.asc", limit=1)[0]
     result = row["result"]
     delta = Decimal(result["budget_ht"]) - Decimal(initial["result"]["budget_ht"])
     initial_budget = Decimal(initial["result"]["budget_ht"])
-    options = result.get("lots") or [
-        item.model_dump(mode="json") for item in split_lots(
-            Decimal(result["budget_ht"]), criteria.work_type, lot_rules(token),
-        )
-    ]
+    try:
+        plan = build_lot_plan(result, criteria, token)
+    except ValidationError as exc:
+        raise HTTPException(503, "Répartition des lots indisponible") from exc
     return private_json(result | {
         "version": version_summary(row), "initial": version_summary(initial),
         "difference_ht": str(delta), "difference_rate": str(delta / initial_budget) if initial_budget else None,
-        "lot_options": options,
+        "lot_options": [lot.model_dump(mode="json") for lot in plan.lots] if plan else result.get("lots", []),
+        "lot_references": (
+            {key: [ref.model_dump(mode="json") for ref in refs] for key, refs in plan.references.items()}
+            if plan else result.get("lot_plan", {}).get("references", {})
+        ),
+        "lot_conflict": plan.conflict if plan else None,
     })
 
 
@@ -448,14 +465,22 @@ def calculate_initial(
     fee_action = data.fee_settings is not None or data.fee_decision is not None
     prior = last["result"] if last else {}
     correction = data.correction
-    if correction:
+    lot_sheet = data.lot_sheet
+    edit = correction or lot_sheet
+    if correction and lot_sheet:
+        raise HTTPException(422, "Enregistrez une seule correction à la fois")
+    if edit:
         if fee_action or data.vat_rate is not None or data.manual_price is not None or data.use_grid:
             raise HTTPException(422, "Enregistrez une seule correction à la fois")
         saved_correction = prior.get("correction", {})
-        if same_inputs and all(saved_correction.get(key) == value
-                               for key, value in correction.model_dump(mode="json").items()):
+        already_saved = (
+            all(saved_correction.get(key) == value for key, value in correction.model_dump(mode="json").items())
+            if correction else saved_correction.get("target") == "lots"
+            and saved_correction.get("request_id") == str(lot_sheet.request_id)
+        )
+        if same_inputs and already_saved:
             return result_with_versions(project_id, token, last, criteria) if with_versions else private_json(prior)
-        if not same_inputs or str(correction.base_version_id) != str(last["id"]):
+        if not same_inputs or str(edit.base_version_id) != str(last["id"]):
             raise HTTPException(409, {"code": "draft_changed", "message": "Le résultat a changé. Actualisez-le."})
     elif last and not recalculate_works and data.vat_rate is None and not fee_action:
         return result_with_versions(project_id, token, last, criteria) if with_versions else private_json(prior)
@@ -465,8 +490,19 @@ def calculate_initial(
         vat_rate = Decimal(prior["vat_rate"])
     rule_values = None
     try:
-        if correction:
+        if lot_sheet:
+            snapshot = apply_lot_sheet(prior, lot_sheet, criteria, build_lot_plan(prior, criteria, token))
+        elif correction:
             lots = prior.get("lots", [])
+            plan = build_lot_plan(prior, criteria, token) if correction.target == "lot" else None
+            if plan and plan.conflict:
+                raise UnresolvedAllocation(plan.conflict)
+            if plan:
+                prior = prior | {
+                    "lots": [lot.model_dump(mode="json") for lot in plan.lots],
+                    "lot_plan": plan.model_dump(mode="json", exclude={"lots"}),
+                }
+                lots = prior["lots"]
             use_fallback = (correction.target == "lot" and not lots) or (
                 correction.target != "lot" and lots
                 and all(Decimal(lot["amount_ht"]) == 0 for lot in lots)
@@ -514,6 +550,8 @@ def calculate_initial(
             snapshot["fees"] = calculate_fees(
                 settings, criteria.area_m2, budget, Decimal(snapshot["vat_rate"]), bands, source, confirmed_budget,
             ).model_dump(mode="json")
+    except UnresolvedAllocation as exc:
+        raise HTTPException(409, {"code": "lot_allocation", "message": str(exc)}) from exc
     except CorrectionTooLarge as exc:
         raise HTTPException(422, "Le budget total dépasse le montant autorisé") from exc
     except LookupError as exc:
@@ -527,7 +565,7 @@ def calculate_initial(
     if not stored:
         raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})
     if with_versions:
-        saved_filter = {"result->correction->>request_id": f"eq.{correction.request_id}"} if correction else {}
+        saved_filter = {"result->correction->>request_id": f"eq.{edit.request_id}"} if edit else {}
         saved = estimate_versions(project_id, token, order="id.desc", limit=1, **saved_filter)
         if not saved:
             raise HTTPException(503, "Version enregistrée indisponible")

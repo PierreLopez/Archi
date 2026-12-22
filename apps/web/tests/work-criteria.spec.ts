@@ -33,6 +33,7 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   await page.getByRole("radio", { name: "Moyen" }).check();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
   await expect(steps.getByRole("link", { name: "Estimation" })).toBeVisible();
+  await expect(steps.getByRole("link", { name: "Lots", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "Rénovation partielle" }).check();
   await expect(page.getByRole("radio", { name: "Rénovation complète" })).not.toBeChecked();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");

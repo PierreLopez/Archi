@@ -1,0 +1,103 @@
+import { expect, test } from "@playwright/test";
+
+const projectId = "11111111-1111-1111-1111-111111111111";
+const api = `**/api/projects/${projectId}`;
+const path = `/projets/${projectId}`;
+const project = {
+  id: projectId, name: "Appartement Saint-Mandé", address: "Rue fictive", area_m2: "80",
+  property_type: "Appartement",
+  estimate: { status: "draft", work_type: "full_renovation", finish_level: "standard", initial_condition: "fair" },
+};
+const sheet = [
+  { key: "electricity", name: "Électricité", amount_ht: "1000.00", mode: "total", items: [] },
+  { key: "plumbing", name: "Plomberie", amount_ht: "2000.00", mode: "total", items: [] },
+];
+const baseline = { id: "1", budget_ht: "3000.00", price_per_m2_ht: "37.50", source: "grid", created_at: "2026-12-22T19:00:00Z" };
+const plan = {
+  ...baseline, version: baseline, initial: baseline, difference_ht: "0", difference_rate: "0",
+  lot_options: sheet, lot_conflict: null, lot_references: {
+    electricity: [{ id: "a", name: "Chantier de référence", date: "2025-03-01", source: "final" }],
+  },
+  vat: "600.00", vat_rate: "0.20", budget_ttc: "3600.00",
+  rule_source: "default", grid_price: "37.50", comparable_price: null, grid_weight: "1",
+  comparable_weight: "0", comparables: [],
+  fees: {
+    settings: { mission: "full", mode: "grid" }, amount_ht: "390.00", effective_rate: "0.13",
+    vat: "78.00", amount_ttc: "468.00", proposed_rate: "0.13", decision_required: false,
+  },
+};
+
+test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis retrouver le résultat", async ({ page }) => {
+  let failed: unknown;
+  let saved = false;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    const { lot_sheet } = route.request().postDataJSON();
+    if (!lot_sheet) return route.fulfill({ json: saved ? {
+      ...plan, version: { ...baseline, id: "2", budget_ht: "850.00" }, budget_ht: "850.00",
+      price_per_m2_ht: "10.63", vat: "170.00", budget_ttc: "1020.00", adjusted: true,
+      fees: { ...plan.fees, amount_ht: "110.50" },
+      lots: [{ ...sheet[0], amount_ht: "750.00" }, { key: "custom", name: "Échafaudage", amount_ht: "100.00" }],
+    } : plan });
+    expect(lot_sheet).toMatchObject({
+      base_version_id: "1", comment: "Détail après visite",
+      lots: [
+        { key: "electricity", mode: "items", items: [{ name: "Prises", quantity: "3", unit: "u", unit_price_ht: "250" }] },
+        { name: "Échafaudage", mode: "total", amount_ht: "100" },
+      ],
+    });
+    if (!failed) {
+      failed = lot_sheet;
+      return route.fulfill({ status: 503 });
+    }
+    expect(lot_sheet).toEqual(failed);
+    saved = true;
+    return route.fulfill({ json: plan });
+  });
+  await page.goto(`${path}/estimation`);
+  await page.getByRole("link", { name: /Affiner par lot/ }).click();
+  await expect(page).toHaveURL(/\/lots$/);
+  await expect(page.getByRole("heading", { name: "Lots concernés" })).toBeVisible();
+  await expect(page.locator("summary").filter({ hasText: "Électricité" })).toBeVisible();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("lots.png") });
+  await page.locator("summary").filter({ hasText: "Électricité" }).click();
+  await expect(page.getByText(/Chantier de référence.*Coût final/)).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("950");
+  await page.getByRole("combobox", { name: "Mode de saisie" }).selectOption("items");
+  const item = page.getByRole("group", { name: "Poste 1" });
+  await item.getByLabel("Poste", { exact: true }).fill("Prises");
+  await item.getByLabel("Quantité").fill("3");
+  await item.getByLabel("Unité", { exact: true }).fill("u");
+  await item.getByLabel("Prix unitaire HT").fill("250");
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("postes.png") });
+  await page.locator("summary").filter({ hasText: "Plomberie" }).click();
+  await page.getByRole("button", { name: "Retirer le lot Plomberie" }).click();
+  await page.getByRole("button", { name: "Ajouter un lot" }).click();
+  await page.getByLabel("Nom du lot").fill("Échafaudage");
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await page.locator("summary").filter({ hasText: "Échafaudage" }).click();
+  await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("100");
+  await expect(page.locator(".lot-budget")).toContainText(/850,00.*110,50/);
+  await page.getByText("Ajouter un motif", { exact: true }).click();
+  await page.getByLabel("Motif de la correction").fill("Détail après visite");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await expect(page.getByText(/Version non confirmée/)).toBeVisible();
+  await expect(page.getByLabel("Motif de la correction")).toHaveValue("Détail après visite");
+  await page.getByRole("button", { name: "Réessayer l’enregistrement" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.getByRole("heading", { name: "Répartition par lot" })).toBeVisible();
+  await expect(page.locator(".estimate-total")).toContainText(/850,00/);
+});
+
+test("une répartition conflictuelle demande un changement avant validation", async ({ page }) => {
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: { ...plan, lot_conflict: "references_exceed_budget" } }));
+  await page.goto(`${path}/lots`);
+  await expect(page.getByText(/Les coûts des références dépassent le budget/)).toBeVisible();
+  const next = page.getByRole("button", { name: "Voir l’estimation" });
+  await expect(next).toBeDisabled();
+  await page.locator("summary").filter({ hasText: "Électricité" }).click();
+  await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
+  await expect(next).toBeEnabled();
+});

@@ -1,0 +1,120 @@
+from decimal import Decimal as D
+from uuid import uuid4
+
+import pytest
+
+from app.corrections import LotRule
+from app.estimation import Criteria, Reference, Rules
+from app.work_lots import LotSheet, UnresolvedAllocation, apply_lot_sheet, propose_lots
+from test_corrections import HEADERS, URL, scenario  # noqa: F401
+
+KIND = "full_renovation"
+CRITERIA = Criteria(area_m2="80", address="75001 Paris", work_type=KIND,
+                    finish_level="standard", initial_condition="fair")
+VALUES = Rules(
+    prices=[], vat_rate=".20", grid_weight=".70", minimum_score=".60", reference_limit=5,
+    weights={"work_type": ".30", "finish_level": ".25", "area": ".20", "initial_condition": ".15", "location": ".10"},
+)
+WEIGHTS = [
+    LotRule(key="electricity", name="Électricité", weights={KIND: ".40"}),
+    LotRule(key="plumbing", name="Plomberie", weights={KIND: ".60"}),
+]
+PRIOR = {"budget_ht": "96000.00", "price_per_m2_ht": "1200.00", "vat_rate": "0.20"}
+
+
+def reference(id, area, costs):
+    return Reference(
+        id=id, name=id, area_m2=area, completed_on="2025-01-03", work_type=KIND,
+        finish_level="standard", initial_condition="fair", municipality="Paris",
+        department="75", region="Île-de-France", lot_costs=costs,
+    )
+
+
+def item(name, quantity, unit_price):
+    return {"id": str(uuid4()), "name": name, "quantity": quantity, "unit_price_ht": unit_price}
+
+
+def edit(version, lots, comment=""):
+    return {"request_id": str(uuid4()), "base_version_id": version, "lots": lots, "comment": comment}
+
+
+def test_reference_priority_weighted_price_and_fallback_residual():
+    refs = [
+        reference("A", "80", {"electricity": {"final_ht": "4000", "quotes_ht": "6000", "retained_ht": "8000"}}),
+        reference("B", "40", {"electricity": {"quotes_ht": "2400", "retained_ht": "2000"}}),
+        reference("C", "80", {"electricity": {"retained_ht": "4800"}}),
+    ]
+    plan = propose_lots(CRITERIA, D("10000"), WEIGHTS, VALUES, refs)
+    selected = plan.references["electricity"]
+    assert [(ref.id, ref.source) for ref in selected] == [("A", "final"), ("C", "retained"), ("B", "quotes")]
+    assert selected[0].date.isoformat() == "2025-01-03"
+    expected = ((D(50) * D(1) + D(60) * D(1) + D(60) * D(".9")) / D("2.9") * 80).quantize(D(".01"))
+    assert [lot.amount_ht for lot in plan.lots] == [expected, D("10000") - expected]
+    assert plan.conflict is None
+    fallback = propose_lots(CRITERIA, D("10000.01"), WEIGHTS, VALUES, [])
+    assert [lot.amount_ht for lot in fallback.lots] == [D("4000.00"), D("6000.01")]
+
+
+@pytest.mark.parametrize("price,problem", [("11000", "references_exceed_budget"), ("1000", "no_residual_weight")])
+def test_unallocated_budget_requires_an_explicit_change(price, problem):
+    refs = [reference("A", "80", {"electricity": {"final_ht": price}, "plumbing": {"final_ht": "0"}})]
+    plan = propose_lots(CRITERIA, D("10000"), WEIGHTS, VALUES, refs)
+    assert plan.conflict == problem
+    lots = [lot.model_dump(mode="json") for lot in plan.lots]
+    with pytest.raises(UnresolvedAllocation):
+        apply_lot_sheet(PRIOR, LotSheet.model_validate(edit(1, lots)), CRITERIA, plan)
+    lots[0]["amount_ht"] = "9000"
+    assert apply_lot_sheet(PRIOR, LotSheet.model_validate(edit(1, lots)), CRITERIA, plan)["budget_ht"] == "9000.00"
+
+
+def test_api_creates_one_version_and_reuses_fee_calculation(scenario):
+    api, post, versions = scenario
+    before = post({"fee_settings": {"mode": "grid", "mission": "full"}}).json()
+    assert before["lot_options"][0]["amount_ht"] == "38400.00"
+    lots = [
+        {"key": "electricity", "name": "Électricité", "amount_ht": "38400", "mode": "items",
+         "items": [item("Prise", "2.5", "150.00"), item("Arrondi", "1.5", "0.01")]},
+        {"key": "custom", "name": "Échafaudage", "amount_ht": "200.00", "mode": "total",
+         "items": [item("Ancien poste", "9", "600")]},
+    ]
+    body = {"lot_sheet": edit(before["version"]["id"], lots, "Visite du mercredi")}
+    response = post(body)
+    assert response.status_code == 200
+    saved = response.json()
+    assert saved["budget_ht"] == "575.02" and saved["budget_ttc"] == "690.02"
+    assert saved["price_per_m2_ht"] == "7.19" and saved["fees"]["amount_ht"] == "74.75"
+    assert [lot["amount_ht"] for lot in saved["lots"]] == ["375.02", "200.00"]
+    assert saved["lots"][1]["items"] == []
+    assert post(body).json()["version"] == saved["version"]
+    assert len(versions) == 2 and versions[0]["result"]["budget_ht"] == "96000.00"
+    assert post({}).json()["lots"] == saved["lots"]
+    history = api.get(f"{URL}/estimate-versions", headers=HEADERS).json()["versions"]
+    assert [(row["target"], row["comment"]) for row in history] == [("lots", "Visite du mercredi")]
+
+
+def test_empty_saved_list_stays_empty_and_manual_fee_requires_choice(scenario):
+    _, post, _ = scenario
+    before = post({"fee_settings": {"mode": "manual", "mission": "full", "amount_ht": "1000"}}).json()
+    saved = post({"lot_sheet": edit(before["version"]["id"], [])}).json()
+    assert saved["lot_options"] == [] and saved["budget_ht"] == "0.00"
+    assert saved["fees"]["decision_required"]
+    after = post({"fee_decision": {"choice": "keep", "budget_ht": "0"}}).json()
+    assert after["fees"]["amount_ht"] == "1000.00"
+    assert post({}).json()["lot_options"] == []
+
+
+def test_a_global_correction_preserves_unchanged_details_and_versions_changed_ones(scenario):
+    _, post, _ = scenario
+    initial = post({}).json()
+    entry = {"key": "custom", "name": "Volets", "amount_ht": "0", "mode": "items",
+             "items": [item("Installation", "2", "100")]}
+    detailed = post({"lot_sheet": edit(initial["version"]["id"], [entry])}).json()
+    same = post({"correction": {
+        "request_id": str(uuid4()), "base_version_id": detailed["version"]["id"], "target": "budget", "amount_ht": "200",
+    }}).json()
+    assert same["lots"][0]["mode"] == "items"
+    changed = post({"correction": {
+        "request_id": str(uuid4()), "base_version_id": same["version"]["id"], "target": "budget", "amount_ht": "210",
+    }}).json()
+    assert changed["lots"][0]["mode"] == "total"
+    assert detailed["lots"][0]["items"][0]["name"] == "Installation"

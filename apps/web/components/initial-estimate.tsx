@@ -18,7 +18,8 @@ type Result = {
   version?: Version; initial?: Version; adjusted?: boolean; source_unit_price?: string;
   difference_ht?: string; difference_rate?: string | null;
   lot_options?: { key: string; name: string; amount_ht: string }[];
-  lots?: { key: string; name: string; amount_ht: string }[];
+  lots?: { key: string; name: string; amount_ht: string; mode?: "total" | "items" }[];
+  lot_conflict?: string | null;
 };
 type Options = {
   manual_price?: string; vat_rate?: string; use_grid?: boolean; fee_settings?: FeeSettings;
@@ -270,8 +271,11 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
         </li>)}</ul>
       </section>}
       {result.version && <>
-        {!correcting && <button className="secondary" type="button" disabled={busy || feeDirty || workDirty}
-          onClick={() => { setCorrecting(true); }}>Ajuster le budget</button>}
+        {!correcting && <div className="fee-form-actions">
+          <button className="secondary" type="button" disabled={busy || feeDirty || workDirty}
+            onClick={() => { setCorrecting(true); }}>Ajuster le budget</button>
+          <a className="action" href={`/projets/${projectId}/lots`}>Affiner par lot <span aria-hidden="true">→</span></a>
+        </div>}
         {correcting && <section className="estimate-sources correction-editor" aria-labelledby="correction-title">
           <h2 id="correction-title">Ajuster le budget</h2>
           {retryCorrection && <>
@@ -279,7 +283,10 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
             <button type="button" className="secondary" disabled={busy || changedSinceRequest}
               onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
           </>}
-          <CorrectionForm version={result.version} lots={result.lot_options ?? []} disabled={busy || feeDirty || workDirty || error === "draft_changed"}
+          {result.lots?.some(lot => lot.mode === "items") && (
+            <p className="fee-hint">Une correction depuis ce volet remplace les postes des lots dont le montant change.</p>
+          )}
+          <CorrectionForm version={result.version} lots={result.lot_conflict ? [] : result.lot_options ?? []} disabled={busy || feeDirty || workDirty || error === "draft_changed"}
             onChange={() => { setCorrectionDirty(true); setChangedSinceRequest(true); }}
             onSave={(correction) => { void calculate({ correction }); }}
             onCancel={() => { setCorrecting(false); setCorrectionDirty(false); setChangedSinceRequest(true); }} />
