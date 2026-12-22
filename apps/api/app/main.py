@@ -199,11 +199,40 @@ def project_response(response: httpx.Response):
     return private_json(rows[0])
 
 
+class ProjectCreate(ProjectDetails):
+    id: UUID
+
+
+@app.post("/api/projects", dependencies=[Depends(same_origin)])
+def create_project(data: ProjectCreate, token: UserToken):
+    response = supabase_request(
+        "POST", "/rest/v1/projects", token,
+        prefer="resolution=ignore-duplicates,return=representation",
+        params={"select": PROJECT_FIELDS, "on_conflict": "id"},
+        json=data.model_dump(mode="json"),
+    )
+    if not response.is_success:
+        raise HTTPException(503, "Création indisponible")
+    if response.json():
+        return JSONResponse(response.json()[0], status_code=201, headers={"Cache-Control": "no-store"})
+
+    # A client retry after a lost response must not create another project.
+    existing = supabase_request(
+        "GET", "/rest/v1/projects", token,
+        params={"select": PROJECT_FIELDS, "id": f"eq.{data.id}"},
+    )
+    if not existing.is_success:
+        raise HTTPException(503, "Création indisponible")
+    if not existing.json():
+        raise HTTPException(409, "Impossible de réutiliser cette demande")
+    return private_json(existing.json()[0])
+
+
 @app.get("/api/projects/{project_id}")
 def get_project(project_id: UUID, token: UserToken):
     return project_response(supabase_request(
         "GET", "/rest/v1/projects", token,
-        params={"select": PROJECT_FIELDS, "id": f"eq.{project_id}"},
+        params={"select": f"{PROJECT_FIELDS},estimate:estimates(status)", "id": f"eq.{project_id}"},
     ))
 
 
