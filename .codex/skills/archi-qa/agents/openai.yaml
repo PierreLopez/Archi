@@ -1,0 +1,6 @@
+interface:
+  display_name: "Archi QA"
+  short_description: "Vérifier une PR Archi avec des preuves"
+  default_prompt: "Run $archi-qa for the specified Archi pull request."
+policy:
+  allow_implicit_invocation: false
