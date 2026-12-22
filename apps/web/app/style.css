@@ -87,7 +87,6 @@ a { color: inherit; }
 .fee-hint { display: block; font-weight: 400; color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .fee-options { margin-top: var(--space-3); }
 .fee-options fieldset { display: grid; gap: var(--space-4); min-width: 0; border: 0; margin: 0; padding: 0; }
-
 .fee-breakdown { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0; }
 .fee-breakdown dd { margin: 0; font-weight: 650; }
 .fee-breakdown dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
@@ -179,7 +178,7 @@ a { color: inherit; }
 }
 .archi-select:disabled { opacity: 0.75; cursor: not-allowed; }
 .result-mission .archi-select { font-size: var(--font-size-sm); }
-@supports (appearance: base-select) and selector(::picker(select)) {
+@supports selector(::picker(select)) {
   .archi-select, .archi-select::picker(select) { appearance: base-select; }
   .archi-select::picker(select) {
     max-inline-size: calc(100dvw - 2rem);
