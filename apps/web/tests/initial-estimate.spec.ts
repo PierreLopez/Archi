@@ -1,0 +1,81 @@
+import { expect, test } from "@playwright/test";
+
+const project = {
+  id: "11111111-1111-1111-1111-111111111111", name: "Atelier fictif",
+  address: "Rue de test", property_type: "Maison", area_m2: "80",
+  estimate: { status: "draft", work_type: "full_renovation", finish_level: "standard", initial_condition: "fair" },
+};
+const path = `/projets/${project.id}/estimation`;
+const api = `**/api/projects/${project.id}`;
+const result = {
+  price_per_m2_ht: "1260.00", budget_ht: "100800.00", vat: "20160.00", vat_rate: "0.20",
+  budget_ttc: "120960.00", source: "mixed", rule_source: "default", grid_price: "1200.00",
+  comparable_price: "1400.00", grid_weight: "0.70", comparable_weight: "0.30",
+  comparables: [{ id: "1", name: "Atelier comparable", date: "2022-01-02", source: "final",
+    cost_ht: "112000.00", price_per_m2_ht: "1400.00", score: "0.9", missing: [] }],
+};
+
+test("résultat, montant unique, TVA et détail des sources", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => route.fulfill({ json: result }));
+  await page.goto(path);
+  await expect(page.getByText("Budget travaux HT")).toBeVisible();
+  await expect(page.getByText(/100\s800,00/)).toBeVisible();
+  await expect(page.getByText(/120\s960,00/)).toBeVisible();
+  await expect(page.getByText("Estimation provisoire")).toBeVisible();
+  await page.getByText("Voir les sources du calcul").click();
+  await expect(page.getByText("Atelier comparable")).toBeVisible();
+  await expect(page.getByText(/2022.*Coût final/)).toBeVisible();
+  await expect(page.getByText(/70\s% du calcul/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: test.info().outputPath("estimation.png"), fullPage: true });
+});
+
+test("absence de tarif et saisie manuelle avec TVA modifiée", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => {
+    const data = route.request().postDataJSON();
+    if (!data.manual_price) return route.fulfill({ status: 409, json: { detail: { code: "tariff_missing" } } });
+    expect(data).toMatchObject({ manual_price: "1500", vat_rate: "0.1000" });
+    return route.fulfill({ json: {
+      ...result, source: "manual", price_per_m2_ht: "1500.00", vat_rate: "0.10", comparables: [],
+      budget_ht: "120000.00", budget_ttc: "132000.00", vat: "12000.00", comparable_price: null,
+    } });
+  });
+  await page.goto(path);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Aucun tarif");
+  await page.getByLabel("Prix manuel").fill("1500");
+  await page.getByLabel("TVA (%)").fill("10");
+  await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
+  await expect(page.getByText(/132\s000,00/)).toBeVisible();
+  await page.getByText("Voir les sources du calcul").click();
+  await expect(page.getByText(/Tarif saisi pour ce projet/)).toBeVisible();
+});
+
+test("échec récupérable et grille seule avec un montant long", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  let attempts = 0;
+  await page.route(`${api}/initial-estimate`, (route) => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { ...result, source: "grid", comparables: [], comparable_price: null,
+      budget_ht: "123456789012345.67", grid_weight: "1", comparable_weight: "0",
+    } });
+  });
+  await page.goto(path);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("échoué");
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByText(/123\s456\s789\s012\s345,67/)).toBeVisible();
+  await page.getByText("Voir les sources du calcul").click();
+  await expect(page.getByText(/Aucun comparable exploitable/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("critères manquants et estimation non calculée", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) =>
+    route.fulfill({ status: 409, json: { detail: { code: "criteria_missing" } } }));
+  await page.goto(path);
+  await expect(page.getByText("Estimation non calculée.")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Complétez le type de travaux");
+});

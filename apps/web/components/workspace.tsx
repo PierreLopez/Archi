@@ -7,10 +7,13 @@ import { announceSessionChange, observeSessionChanges } from "./session";
 
 import { ProjectForm, type Project } from "./project-form";
 import { WorkCriteriaForm } from "./work-criteria";
+import { InitialEstimate } from "./initial-estimate";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false, work = false }: { projectId?: string; create?: boolean; work?: boolean }) {
+export function Workspace({ projectId, create = false, work = false, estimate = false }: {
+  projectId?: string; create?: boolean; work?: boolean; estimate?: boolean;
+}) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
   const [busy, setBusy] = useState(false);
@@ -18,7 +21,7 @@ export function Workspace({ projectId, create = false, work = false }: { project
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
-  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : ""}`)}`
+  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : estimate ? "/estimation" : ""}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
@@ -103,10 +106,11 @@ export function Workspace({ projectId, create = false, work = false }: { project
         {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
         {loaded.project.estimate?.status === "draft" && <nav className="draft-steps" aria-label="Étapes du brouillon">
           {/* Document navigation preserves the unsaved-changes warning. */}
-          <a href={`/projets/${loaded.project.id}`} aria-current={!work ? "step" : undefined}>Projet</a>
+          <a href={`/projets/${loaded.project.id}`} aria-current={!work && !estimate ? "step" : undefined}>Projet</a>
           <a href={`/projets/${loaded.project.id}/travaux`} aria-current={work ? "step" : undefined}>Travaux</a>
+          <a href={`/projets/${loaded.project.id}/estimation`} aria-current={estimate ? "step" : undefined}>Estimation</a>
         </nav>}
-        {work ? (
+        {estimate ? <InitialEstimate projectId={loaded.project.id} login={login} /> : work ? (
           loaded.project.estimate?.status === "draft" ? <>
             <h2>Décrire les travaux</h2>
             <p>Les choix sont enregistrés automatiquement dans le brouillon.</p>
