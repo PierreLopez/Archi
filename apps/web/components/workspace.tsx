@@ -119,7 +119,7 @@ export function Workspace({ projectId, create = false, work = false, fees = fals
             && loaded.project.estimate.initial_condition)}
         />}
         {(estimate || fees) ? <InitialEstimate projectId={loaded.project.id} login={login}
-          view={fees ? "fees" : "summary"} onFeesReady={setFeesReady} onBusyChange={setEstimateBusy} /> : work ? (
+          view={fees ? "fees" : "summary"} onFeesReady={setFeesReady} onBusyChange={setEstimateBusy} onDirtyChange={setUnsaved} /> : work ? (
           loaded.project.estimate?.status === "draft" ? <>
             <h1>Décrire les travaux</h1>
             <p className="flow-caption">Étape 2 sur 5 · {loaded.project.name}</p>

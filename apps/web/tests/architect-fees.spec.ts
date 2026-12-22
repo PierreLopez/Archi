@@ -44,6 +44,8 @@ test("choix de la mission, montant et taux, puis ajustement personnalisé", asyn
   await expect(page.getByText(/12\s480,00/)).toBeVisible();
   await expect(page.getByText("13 %", { exact: true })).toBeVisible();
   await expect(page.getByLabel("TVA (%)")).toHaveValue("5.5");
+  await page.getByLabel("TVA (%)").fill("20");
+  await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
   await page.getByText("Tarif travaux et TVA", {exact: true}).click();
   await expect(page.getByText(/14\s976,00/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -102,4 +104,24 @@ test("saisie directe du forfait HT", async ({ page }) => {
   await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
   await expect(page.getByText(/7\s000,00/)).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Mode de calcul" })).toHaveValue("manual");
+});
+
+
+test("une tentative de sortie ne perd pas le taux en cours de saisie", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => route.fulfill({ json: result }));
+  await page.goto(path);
+  await page.getByRole("combobox", { name: "Mission", exact: true }).selectOption("full");
+  await page.getByRole("combobox", { name: "Mode de calcul" }).selectOption("rate");
+  const rate = page.getByLabel("Taux d’honoraires (%)");
+  await rate.fill("12");
+  let warned = false;
+  page.once("dialog", async (dialog) => {
+    warned = dialog.message().includes("modifications ne sont pas enregistrées");
+    await dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  expect(warned).toBe(true);
+  await expect(rate).toHaveValue("12");
+  await expect(page).toHaveURL(/\/honoraires$/);
 });

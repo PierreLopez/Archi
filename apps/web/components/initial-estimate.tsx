@@ -84,8 +84,9 @@ function EstimateSources({ result }: { result: Result }) {
   </details>;
 }
 
-export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyChange }: {
+export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyChange, onDirtyChange }: {
   projectId: string; login: string; view: "fees" | "summary"; onFeesReady: (ready: boolean) => void; onBusyChange: (busy: boolean) => void;
+  onDirtyChange: (unsaved: boolean) => void;
 }) {
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<string>();
@@ -95,6 +96,17 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
   const [vatChanged, setVatChanged] = useState(false);
   const [price, setPrice] = useState("");
   const lastOptions = useRef<Options>({});
+  const [workDirty, setWorkDirty] = useState(false);
+  const [feeDirty, setFeeDirty] = useState(false);
+  const dirty = view === "fees" && (workDirty || feeDirty || (busy && Object.keys(lastOptions.current).length > 0));
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+    if (!dirty) return;
+    function protect(event: BeforeUnloadEvent) { event.preventDefault(); }
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirty, onDirtyChange]);
 
   const calculate = useCallback(async (options: Options = {}, signal?: AbortSignal) => {
     lastOptions.current = options;
@@ -122,9 +134,11 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
       const data: Result = await response.json();
       setResult(data);
       onFeesReady(data.fees?.amount_ht != null && !data.fees.decision_required);
+      if (options.fee_settings) setFeeDirty(false);
       if (!options.fee_settings && !options.fee_decision) {
         setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
         setVatChanged(false);
+        setWorkDirty(false);
         setPrice(data.source === "manual" ? data.price_per_m2_ht : "");
         setManual(data.source === "manual");
       }
@@ -229,7 +243,7 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
           <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
         </dl>}
         <ArchitectFeesForm key={JSON.stringify(fees?.settings ?? null)}
-          fees={fees} busy={busy} onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
+          fees={fees} busy={busy} onDirty={() => setFeeDirty(true)} onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
       </section>}
       <EstimateSources result={result} />
     </>}
@@ -237,12 +251,12 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
       open={error === "tariff_missing" ? true : undefined}>
       <summary>Tarif travaux et TVA</summary>
       <form className="estimate-options" method="post" onSubmit={submit}>
-      <label className="inline-choice"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />
+      <label className="inline-choice"><input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); setWorkDirty(true); }} />
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
-        value={price} onChange={(e) => setPrice(e.target.value)} required /></label>}
+        value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); }} required /></label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
-        value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); }} placeholder="Taux par défaut" /></label>
+        value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); }} placeholder="Taux par défaut" /></label>
       <button type="submit" disabled={busy}>Actualiser l’estimation</button>
       </form>
     </details>}
