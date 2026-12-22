@@ -527,8 +527,12 @@ def calculate_initial(
     if not stored:
         raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})
     if with_versions:
-        current = estimate_versions(project_id, token, order="id.desc", limit=1)[0]
-        return result_with_versions(project_id, token, current, Criteria.model_validate(current["inputs"]))
+        saved_filter = {"result->correction->>request_id": f"eq.{correction.request_id}"} if correction else {}
+        saved = estimate_versions(project_id, token, order="id.desc", limit=1, **saved_filter)
+        if not saved:
+            raise HTTPException(503, "Version enregistrée indisponible")
+        row = saved[0]
+        return result_with_versions(project_id, token, row, Criteria.model_validate(row["inputs"]))
     return private_json(snapshot)
 
 

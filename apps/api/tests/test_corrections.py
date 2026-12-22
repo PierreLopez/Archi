@@ -73,6 +73,9 @@ def scenario(monkeypatch):
             rows = [row for row in rows if row["id"] < int(params["id"].split(".")[1])]
         if "result->correction" in params:
             rows = [row for row in rows if "correction" in row["result"]]
+        if "result->correction->>request_id" in params:
+            request_id = params["result->correction->>request_id"].removeprefix("eq.")
+            rows = [row for row in rows if row["result"].get("correction", {}).get("request_id") == request_id]
         return httpx.Response(200, json=rows[:params["limit"]])
 
     def persist(project_id, actor, inputs, snapshot, base_version_id):
@@ -132,3 +135,20 @@ def test_correcting_with_a_manual_fee_requires_explicit_confirmation(scenario, c
     assert after["fees"]["amount_ht"] == amount
     assert "correction" not in after
     assert after["adjusted"] and after["budget_ht"] == corrected["budget_ht"]
+
+
+def test_confirmation_returns_the_committed_correction_even_if_a_newer_version_arrives(scenario, monkeypatch):
+    _, post, versions = scenario
+    first = post({}).json()
+    persist = main.save_version
+
+    def intervening_write(project_id, actor, inputs, snapshot, base):
+        assert persist(project_id, actor, inputs, snapshot, base)
+        newer = snapshot | {"budget_ht": "120000.00", "price_per_m2_ht": "1500.00"}
+        newer.pop("correction")
+        return persist(project_id, actor, inputs, newer, versions[-1]["id"])
+
+    monkeypatch.setattr(main, "save_version", intervening_write)
+    receipt = post({"correction": correction(first["version"]["id"], "budget", "100000.00")}).json()
+    assert receipt["version"]["id"] == "2" and receipt["budget_ht"] == "100000.00"
+    assert post({}).json()["budget_ht"] == "120000.00"
