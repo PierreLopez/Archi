@@ -1,17 +1,21 @@
 import os
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
+from uuid import UUID
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 app = FastAPI(title="Archi API", version="0.1.0")
 bearer = HTTPBearer(auto_error=False)
 CENT = Decimal("0.01")
+SESSION = "archi_session"
+INVITE = "archi_invite"
+PROJECT_FIELDS = "id,name,address,area_m2,property_type"
 
 
 class EstimateInput(BaseModel):
@@ -31,12 +35,14 @@ class SignIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
-def supabase_request(method: str, path: str, token: str | None = None, **kwargs):
+def supabase_request(method: str, path: str, token: str | None = None, *, prefer: str | None = None, **kwargs):
     root = os.getenv("SUPABASE_URL")
     key = os.getenv("SUPABASE_PUBLISHABLE_KEY")
     if not root or not key:
         raise HTTPException(503, "Supabase indisponible")
     headers = {"apikey": key}
+    if prefer:
+        headers["Prefer"] = prefer
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
@@ -56,25 +62,100 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/api/auth/sign-in")
-def sign_in(data: SignIn, outgoing: Response):
-    outgoing.headers["Cache-Control"] = "no-store"
+def same_origin(request: Request):
+    if request.headers.get("sec-fetch-site") not in (None, "none", "same-origin"):
+        raise HTTPException(403, "Origine non autorisée")
+
+
+def session_cookie(request: Request, response: Response, key: str, token: str, age: int, path: str):
+    secure = request.url.scheme == "https" or os.getenv("VERCEL") == "1"
+    response.set_cookie(key, token, max_age=age, path=path, httponly=True, secure=secure, samesite="strict")
+
+
+def sign_in_response(request: Request, payload: dict):
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    session_cookie(request, response, SESSION, payload["access_token"], payload["expires_in"], "/api")
+    return response
+
+
+@app.post("/api/auth/sign-in", dependencies=[Depends(same_origin)])
+def sign_in(data: SignIn, request: Request):
     response = supabase_request(
         "POST", "/auth/v1/token?grant_type=password", json=data.model_dump()
     )
     if response.status_code in (400, 401, 403):
-        raise HTTPException(401, "Identifiants invalides")
+        raise HTTPException(401, "Identifiants invalides", headers={"Cache-Control": "no-store"})
     if response.status_code == 429:
         raise HTTPException(429, "Trop de tentatives")
     if not response.is_success:
         raise HTTPException(503, "Connexion indisponible")
-    return {"access_token": response.json()["access_token"]}
+    return sign_in_response(request, response.json())
 
 
-def require_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
-    if credentials is None:
+class Activation(BaseModel):
+    token_hash: str | None = Field(default=None, min_length=16, max_length=256)
+    password: str = Field(min_length=12, max_length=72)
+
+
+@app.post("/api/auth/activate", dependencies=[Depends(same_origin)])
+def activate(data: Activation, request: Request, invite: Annotated[str | None, Cookie(alias=INVITE)] = None):
+    token = invite
+    if data.token_hash:
+        verified = supabase_request(
+            "POST", "/auth/v1/verify", json={"type": "invite", "token_hash": data.token_hash},
+        )
+        if verified.status_code in (400, 401, 403, 422):
+            raise HTTPException(401, "Invitation invalide ou expirée")
+        if not verified.is_success:
+            raise HTTPException(503, "Activation momentanément indisponible")
+        token = verified.json()["access_token"]
+    if not token:
+        raise HTTPException(401, "Invitation requise")
+    try:
+        result = supabase_request("PUT", "/auth/v1/user", token, json={"password": data.password})
+    except HTTPException:
+        result = None
+    outgoing = JSONResponse(
+        {"detail": "Activation indisponible", "retry_with_session": True},
+        status_code=503, headers={"Cache-Control": "no-store"},
+    )
+    if result is not None and result.is_success:
+        outgoing = Response(status_code=204, headers={"Cache-Control": "no-store"})
+        outgoing.delete_cookie(INVITE, path="/api/auth/activate")
+    elif result is not None and result.status_code in (400, 422):
+        outgoing = JSONResponse(
+            {"detail": "Mot de passe refusé", "retry_with_session": True},
+            status_code=422, headers={"Cache-Control": "no-store"},
+        )
+    elif result is not None and result.status_code in (401, 403):
+        outgoing = JSONResponse(
+            {"detail": "Invitation expirée"}, status_code=401, headers={"Cache-Control": "no-store"},
+        )
+        outgoing.delete_cookie(INVITE, path="/api/auth/activate")
+    if data.token_hash and outgoing.status_code in (422, 503):
+        session_cookie(request, outgoing, INVITE, token, 600, "/api/auth/activate")
+    return outgoing
+
+
+@app.post("/api/auth/sign-out", dependencies=[Depends(same_origin)])
+def sign_out(session: Annotated[str | None, Cookie(alias=SESSION)] = None):
+    if session:
+        try:
+            supabase_request("POST", "/auth/v1/logout?scope=local", session)
+        except HTTPException:
+            pass  # Clear the browser session even if Supabase is unavailable.
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    response.delete_cookie(SESSION, path="/api")
+    return response
+
+
+def require_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    session: Annotated[str | None, Cookie(alias=SESSION)] = None,
+):
+    token = credentials.credentials if credentials else session
+    if token is None:
         raise HTTPException(401, "Connexion requise")
-    token = credentials.credentials
     response = supabase_request("GET", "/auth/v1/user", token)
     if response.status_code in (400, 401, 403):
         raise HTTPException(401, "Session invalide")
@@ -83,16 +164,69 @@ def require_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Dep
     return token
 
 
+UserToken = Annotated[str, Depends(require_user)]
+
+
+def private_json(data):
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/api/projects")
-def projects(token: Annotated[str, Depends(require_user)], outgoing: Response):
-    outgoing.headers["Cache-Control"] = "private, no-store"
+def projects(token: UserToken):
     response = supabase_request(
         "GET", "/rest/v1/projects", token,
-        params={"select": "id,name,area_m2", "order": "created_at.desc", "limit": 100},
+        params={"select": PROJECT_FIELDS, "order": "created_at.desc,id.desc", "limit": 100},
     )
     if not response.is_success:
         raise HTTPException(503, "Projets indisponibles")
-    return response.json()
+    return private_json(response.json())
+
+
+class ProjectDetails(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=200)
+    address: str = Field(min_length=1, max_length=500)
+    area_m2: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    property_type: str = Field(min_length=1, max_length=100)
+
+
+def project_response(response: httpx.Response):
+    if not response.is_success:
+        raise HTTPException(503, "Projet indisponible")
+    rows = response.json()
+    if not rows:
+        raise HTTPException(404, "Projet introuvable")
+    return private_json(rows[0])
+
+
+@app.get("/api/projects/{project_id}")
+def get_project(project_id: UUID, token: UserToken):
+    return project_response(supabase_request(
+        "GET", "/rest/v1/projects", token,
+        params={"select": PROJECT_FIELDS, "id": f"eq.{project_id}"},
+    ))
+
+
+@app.put("/api/projects/{project_id}", dependencies=[Depends(same_origin)])
+def update_project(project_id: UUID, data: ProjectDetails, token: UserToken):
+    return project_response(supabase_request(
+        "PATCH", "/rest/v1/projects", token, prefer="return=representation",
+        params={"select": PROJECT_FIELDS, "id": f"eq.{project_id}"},
+        json=data.model_dump(mode="json"),
+    ))
+
+
+@app.get("/api/rules")
+def rules(token: UserToken):
+    personal = supabase_request("GET", "/rest/v1/architect_rules", token, params={"select": "rules", "limit": "1"})
+    if not personal.is_success:
+        raise HTTPException(503, "Règles indisponibles")
+    if personal.json():
+        return private_json({"source": "personal", "rules": personal.json()[0]["rules"]})
+    defaults = supabase_request("GET", "/rest/v1/default_rules", token, params={"select": "rules", "id": "eq.1"})
+    if not defaults.is_success or not defaults.json():
+        raise HTTPException(503, "Règles indisponibles")
+    return private_json({"source": "default", "rules": defaults.json()[0]["rules"]})
 
 
 @app.post("/api/estimates/calculate", response_model=EstimateOutput)

@@ -1,6 +1,6 @@
 # Archi
 
-Application web d’estimation de travaux et d’honoraires pour architectes. Les [13 US](https://github.com/PierreLopez/Archi/issues) décrivent la V1. La facturation et le suivi des paiements sont hors périmètre.
+Application web d’estimation de travaux et d’honoraires pour architectes. Les [US](https://github.com/PierreLopez/Archi/issues) décrivent la V1. La facturation et le suivi des paiements sont hors périmètre.
 
 ## Démarrer en local
 
@@ -20,7 +20,14 @@ Copier `.env.example` dans `.env` et compléter `SUPABASE_PUBLISHABLE_KEY` avec 
 ARCHI_API_URL=http://127.0.0.1:8000 pnpm dev:web
 ```
 
-Ouvrir http://localhost:3000. Santé de l’API : http://localhost:8000/api/health. En local, créer un utilisateur fictif depuis Supabase Studio pour la connexion par mot de passe.
+Ouvrir http://localhost:3000. Santé de l’API : http://localhost:8000/api/health.
+
+### Tester une invitation en local
+
+1. Dans Supabase Studio (port 54323), inviter un compte fictif depuis **Authentication → Users → Add user → Send invitation**.
+2. Ouvrir le message dans Mailpit (port 54324), puis sélectionner **Activer mon compte**.
+3. Définir un mot de passe et se connecter. Vérifier l’arrivée sur Projets, recharger la page, puis se déconnecter. Le parcours local utilise le modèle d’e-mail dans `supabase/templates/invite.html`.
+4. Pour tester avec deux identités, répéter le parcours avec une seconde adresse fictive. Préparer un projet par compte dans Studio. Le lien du projet de A donne une réponse 404 pour B. Une personne déconnectée est redirigée vers Connexion et retrouve le projet demandé après authentification si elle y a accès.
 
 ## Vérifier
 
@@ -39,11 +46,11 @@ Les scénarios navigateur utilisent des réponses fictives. Les tests SQL contr�
 
 ## Projets hébergés
 
-- [Vercel Archi](https://vercel.com/plop-five/archi) sert Next.js et FastAPI avec `vercel.json` à la racine. Générer un aperçu depuis la branche de PR. Les variables de l’API sont `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY`. En mode Services, Vercel route `/api/*` vers FastAPI.
-- [Supabase Archi](https://supabase.com/dashboard/project/zuzzucpwkxwzcywqenqm) est la cible hébergée. Après validation de la migration en environnement isolé, l’appliquer au projet existant. Vérifier dans Auth la désactivation des inscriptions publiques et des connexions anonymes. Le flux d’émission des invitations reste à préciser dans l’US 12.
-- Utiliser des données fictives en local et dans la CI. Le déploiement d’aperçu peut être vérifié via `/api/health` sans compte hébergé.
+- [Vercel Archi](https://vercel.com/plop-five/archi) sert Next.js et FastAPI avec `vercel.json`. Les déploiements Git automatiques sont désactivés. Tout nouveau déploiement, aperçu inclus, exige l’accord du mainteneur.
+- [Supabase Archi](https://supabase.com/dashboard/project/zuzzucpwkxwzcywqenqm) est la cible hébergée. Les inscriptions publiques et anonymes restent désactivées. Pour une future mise en service de l’US 12, appliquer la migration après validation et configurer le modèle d’invitation et l’adresse du site. La disponibilité d’un modèle personnalisé dépend de la configuration mail Supabase.
+- Un administrateur Supabase émet les invitations. L’application utilise la clé publiable. Les sessions de l’application expirent avec le jeton Supabase et la déconnexion retire le cookie du navigateur.
 
-Le socle couvre la connexion et la lecture privée des projets. L’écran ne conserve pas le jeton après rechargement. Le calcul de diagnostic utilise des montants fournis explicitement, un arrondi au centime à mi-chemin vers le haut et un taux de TVA exprimé entre 0 et 1. Les grilles, comparables et honoraires restent dans les US métier.
+Le calcul de diagnostic utilise des montants fournis explicitement, un arrondi au centime à mi-chemin vers le haut et un taux de TVA exprimé entre 0 et 1. Les grilles, comparables et honoraires restent dans les US métier.
 
 ## Documentation
 

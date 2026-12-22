@@ -1,8 +1,13 @@
 project_id = "archi"
 
 [auth]
+site_url = "http://localhost:3000"
 enable_signup = false
 enable_anonymous_sign_ins = false
 
 [auth.email]
 enable_signup = false
+
+[auth.email.template.invite]
+subject = "Votre invitation à Archi"
+content_path = "./supabase/templates/invite.html"

@@ -26,7 +26,7 @@ Le moteur Python est la source de vérité des calculs. Le navigateur envoie les
 
 Supabase Auth gère les sessions. L’API vérifie les jetons et transmet l’identité de l’utilisateur aux accès aux données protégés par RLS. Les clés privilégiées restent côté serveur. Les migrations sont versionnées et testées sur une base locale ou jetable.
 
-L’invitation est requise pour créer un compte. Le processus d’émission des invitations reste à préciser dans l’US 12.
+L’invitation est requise pour créer un compte. Un administrateur Supabase émet les invitations. Le lien d’activation ouvre Archi, où le compte invité définit son mot de passe. La session sur le web utilise un cookie HttpOnly de même site.
 
 ## Données
 

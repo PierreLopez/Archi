@@ -1,0 +1,28 @@
+/* Référence initiale de la charte Archi. À intégrer aux styles partagés du web. */
+:root {
+  --color-background: #f7f2e9;
+  --color-surface: #fffcf6;
+  --color-text: #38281f;
+  --color-text-muted: #65564c;
+  --color-primary: #39232a;
+  --color-primary-hover: #51343c;
+  --color-accent: #8a402d;
+  --color-selection: #ecd7c7;
+  --color-border: #bba78f;
+  --color-control-border: #887362;
+  --color-error: #852b24;
+  --color-focus: #763a29;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-title: 1.75rem;
+  --font-size-amount: 2rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-control: 0.25rem;
+  --radius-panel: 0.375rem;
+}
