@@ -1,0 +1,10 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select plan(4);
+select is((select jsonb_array_length(rules -> 'fees') from public.default_rules), 4, 'Four fee bands');
+select is((select (rules #>> '{fees,1,full}')::numeric from public.default_rules), 0.13::numeric, 'Full at 50 m² is 13 percent');
+select is((select (rules #>> '{fees,3,design}')::numeric from public.default_rules), 0.05::numeric, 'Design at 200 m² is 5 percent');
+select is((select jsonb_array_length(rules -> 'prices') from public.default_rules), 36, 'The work tariff grid is unchanged');
+select * from finish();
+rollback;

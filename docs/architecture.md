@@ -46,7 +46,7 @@ Les hypothèses initiales de l’US 3 sont stockées dans `default_rules`. La gr
 
 La sélection des comparables suit les scores de l’US 7. Le calcul déduit la commune et le département d’une adresse contenant un code postal suivi de la commune. Le critère de localisation est partiel ou nul quand les données manquent. Il ne fait aucun appel à un service de géocodage. La saisie et l’import des chantiers de référence relèvent de l’US 7.
 
-La consultation du résultat initialise un calcul lorsque le brouillon est complet. Une modification de sa surface, de son adresse ou de ses critères déclenche un nouveau calcul à la prochaine consultation. Les résultats déjà calculés conservent leurs entrées, tarifs, règles et sources. Un changement de règles seul ne relance pas le calcul. Les seuils d’honoraires et les critères de suggestion suivent leurs US dédiées.
+La consultation du résultat initialise un calcul lorsque le brouillon est complet. Une modification de sa surface, de son adresse ou de ses critères déclenche un nouveau calcul à la prochaine consultation. Les résultats déjà calculés conservent leurs entrées, tarifs, règles et sources. Un changement de règles seul ne relance pas le calcul. Les honoraires sont calculés après choix d’une mission. La grille de l’US 4 applique à l’intégralité du budget travaux HT le taux de la tranche de surface, sans minimum. Un taux personnalisé et un forfait HT sont possibles. La TVA de l’estimation s’applique aussi aux honoraires. Quand le budget change, le taux de grille ou le taux personnalisé s’applique au nouveau budget. Un forfait exige une décision explicite avant d’être repris ou remplacé par le taux automatique. Chaque résultat conserve le mode, la mission et la grille utilisée.
 
 ## Livraison proposée
 

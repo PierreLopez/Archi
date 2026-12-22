@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSettings } from "./architect-fees";
 
 type Comparable = {
   id: string; name: string; date: string | null;
@@ -11,8 +12,12 @@ type Result = {
   price_per_m2_ht: string; budget_ht: string; vat: string; vat_rate: string; budget_ttc: string;
   source: "grid" | "mixed" | "manual"; rule_source: "default" | "personal"; grid_price: string | null;
   comparable_price: string | null; grid_weight: string; comparable_weight: string; comparables: Comparable[];
+  fees?: Fees;
 };
-type Options = { manual_price?: string; vat_rate?: string; use_grid?: boolean };
+type Options = {
+  manual_price?: string; vat_rate?: string; use_grid?: boolean; fee_settings?: FeeSettings;
+  fee_decision?: { choice: "keep" | "automatic"; budget_ht: string };
+};
 
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 4 });
@@ -79,7 +84,15 @@ function EstimateSources({ result }: { result: Result }) {
   </details>;
 }
 
-export function InitialEstimate({ projectId, login }: { projectId: string; login: string }) {
+const shortMissions = {
+  design: missionNames.design,
+  consultation: "Conception et consultation",
+  full: "Mission complète",
+};
+
+export function InitialEstimate({ projectId, login, onDirtyChange }: {
+  projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
+}) {
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
@@ -88,9 +101,23 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
   const [vatChanged, setVatChanged] = useState(false);
   const [price, setPrice] = useState("");
   const lastOptions = useRef<Options>({});
+  const [feeDirty, setFeeDirty] = useState(false);
+  const [workDirty, setWorkDirty] = useState(false);
+  const [changedSinceRequest, setChangedSinceRequest] = useState(false);
+  const [adjustRevision, setAdjustRevision] = useState(0);
+  const dirty = feeDirty || workDirty || (busy && Object.keys(lastOptions.current).length > 0);
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+    if (!dirty) return;
+    function protect(event: BeforeUnloadEvent) { event.preventDefault(); }
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirty, onDirtyChange]);
 
   const calculate = useCallback(async (options: Options = {}, signal?: AbortSignal) => {
     lastOptions.current = options;
+    setChangedSinceRequest(false);
     setBusy(true);
     setError(undefined);
     try {
@@ -113,10 +140,14 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       }
       const data: Result = await response.json();
       setResult(data);
-      setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
-      setVatChanged(false);
-      setPrice(data.source === "manual" ? data.price_per_m2_ht : "");
-      setManual(data.source === "manual");
+      if (options.fee_settings) setFeeDirty(false);
+      if (!options.fee_settings && !options.fee_decision) {
+        setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
+        setVatChanged(false);
+        setWorkDirty(false);
+        setPrice(data.source === "manual" ? data.price_per_m2_ht : "");
+        setManual(data.source === "manual");
+      }
     } catch {
       if (!signal?.aborted) setError("unavailable");
     } finally {
@@ -132,6 +163,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (feeDirty) return;
     const options: Options = {
       vat_rate: !vatChanged || vat === "" ? undefined : (Number(vat) / 100).toFixed(6),
       manual_price: manual && price !== "" ? price : undefined,
@@ -140,36 +172,96 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
     void calculate(options);
   }
 
+  const fees = result?.fees;
+
   return <section className="estimate-panel" aria-labelledby="estimate-title">
-    <h2 id="estimate-title">Estimation initiale</h2>
+    <h1 id="estimate-title">Estimation du projet</h1>
+    <p className="flow-caption">Étape 4 sur 4 · Résultat provisoire</p>
     {busy && <p role="status">Calcul de l’estimation…</p>}
     {!result && !busy && <p>Estimation non calculée.</p>}
     {error === "criteria_missing" && <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>}
     {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. Saisissez un prix au m² pour ce projet.</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
-    {error && !["criteria_missing", "tariff_missing", "session"].includes(error) && <>
+    {(error === "fee_budget_changed" || error === "draft_changed") && <>
+      <p role="alert">Le projet a changé depuis le dernier calcul. Actualisez le résultat avant de poursuivre.</p>
+      <button className="secondary" type="button" disabled={busy || feeDirty} onClick={() => { void calculate(); }}>Actualiser le résultat</button>
+    </>}
+    {error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed", "draft_changed"].includes(error) && <>
       <p role="alert">Le calcul ou son enregistrement a échoué. Les données saisies restent disponibles.</p>
-      <button className="secondary" type="button" onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
+      <button className="secondary" type="button" disabled={busy || changedSinceRequest || (feeDirty && !lastOptions.current.fee_settings)}
+        onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
     </>}
     {result && <>
-      <p className="draft-label">Estimation provisoire</p>
-      <dl className="estimate-totals">
-        <div><dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd></div>
-        <div><dt>Honoraires HT</dt><dd>À calculer</dd></div>
-        <div><dt>Prix au m² HT</dt><dd>{amount(result.price_per_m2_ht)} / m²</dd></div>
+      <div className="result-banner">
+        <dl className="result-main">
+          <dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd>
+        </dl>
+        <dl className="result-side">
+          <dt className="visually-hidden">Prix au m² HT</dt>
+          <dd className="result-unit">{amount(result.price_per_m2_ht)}/m² <small>HT</small></dd>
+          <dt>Honoraires HT</dt>
+          <dd>
+            <strong>{fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}</strong>
+            {fees && !fees.decision_required && <small className="fee-hint">
+              {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
+            </small>}
+            {!fees?.decision_required && <label className="result-mission">
+              <span className="visually-hidden">Mission</span>
+              <select className="archi-select" value={(busy && lastOptions.current.fee_settings?.mission) || fees?.settings.mission || ""}
+                disabled={busy || feeDirty} onChange={(event) => {
+                  const mission = event.target.value as FeeSettings["mission"];
+                  if (mission) void calculate({ fee_settings: { ...(fees?.settings ?? { mode: "grid" }), mission } });
+                }}>
+                <option value="" disabled>Choisir une mission</option>
+                {Object.entries(shortMissions).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              </select>
+            </label>}
+          </dd>
+        </dl>
+
+      </div>
+      <dl className="result-tax">
         <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
+      {fees?.decision_required && <section className="fee-decision" aria-labelledby="fee-decision-title">
+        <h3 id="fee-decision-title">Le budget travaux a changé</h3>
+        <p>Conserver le forfait de {amount(fees.settings.amount_ht ?? "0")} HT ?</p>
+        <div>
+          <button type="button" disabled={busy} onClick={() => { void calculate({
+            fee_decision: { choice: "keep", budget_ht: result.budget_ht },
+          }); }}>Conserver le forfait</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => { void calculate({
+            fee_decision: { choice: "automatic", budget_ht: result.budget_ht },
+          }); }}>Recalculer au taux grille</button>
+        </div>
+      </section>}
+      {fees && !fees.decision_required && <details className="estimate-sources fee-details">
+        <summary>Ajuster les honoraires</summary>
+        {fees.amount_ttc != null && fees.vat != null && <dl className="fee-breakdown">
+          <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
+          <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
+        </dl>}
+        <ArchitectFeesForm key={`${adjustRevision}:${JSON.stringify(fees.settings)}`}
+          fees={fees} busy={busy} onDirty={() => { setFeeDirty(true); setChangedSinceRequest(true); }}
+          onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
+          onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
+      </details>}
       <EstimateSources result={result} />
     </>}
-    {(result || error === "tariff_missing") && <form className="estimate-options" method="post" onSubmit={submit}>
-      <label className="inline-choice"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />
+    {(result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
+      open={error === "tariff_missing" ? true : undefined}>
+      <summary>Tarif travaux et TVA</summary>
+      <form className="estimate-options" method="post" onSubmit={submit}>
+      <label className="inline-choice"><input type="checkbox" disabled={busy} checked={manual} onChange={(e) => { setManual(e.target.checked); setWorkDirty(true); setChangedSinceRequest(true); }} />
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
-        value={price} onChange={(e) => setPrice(e.target.value)} required /></label>}
+        disabled={busy} value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); setChangedSinceRequest(true); }} required /></label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
-        value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); }} placeholder="Taux par défaut" /></label>
-      <button type="submit" disabled={busy}>Actualiser l’estimation</button>
-    </form>}
+        disabled={busy} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); setChangedSinceRequest(true); }} placeholder="Taux par défaut" /></label>
+      {feeDirty && <p className="fee-hint">Enregistrez ou annulez les modifications d’honoraires avant de changer le budget.</p>}
+      <button type="submit" disabled={busy || feeDirty}>Actualiser l’estimation</button>
+      </form>
+    </details>}
   </section>;
 }

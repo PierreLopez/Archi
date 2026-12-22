@@ -22,7 +22,7 @@ test("résultat, montant unique, TVA et détail des sources", async ({ page }) =
   await expect(page.getByText("Budget travaux HT")).toBeVisible();
   await expect(page.getByText(/100\s800,00/)).toBeVisible();
   await expect(page.getByText(/120\s960,00/)).toBeVisible();
-  await expect(page.getByText("Estimation provisoire")).toBeVisible();
+  await expect(page.getByText(/Résultat provisoire/)).toBeVisible();
   await page.getByText("Sources du calcul").click();
   const weights = page.getByRole("table", { name: "Pondération des sources" });
   await expect(weights.getByRole("row", { name: /Grille par défaut.*70/ })).toBeVisible();
@@ -96,6 +96,7 @@ test("changer uniquement le tarif conserve la précision du taux enregistré", a
     return route.fulfill({ json: { ...prior, price_per_m2_ht: calls === 1 ? "1300.00" : "1400.00" } });
   });
   await page.goto(path);
+  await page.getByText("Tarif travaux et TVA", {exact: true}).click();
   await expect(page.getByLabel("TVA (%)")).toHaveValue("12.3456");
   await page.getByLabel("Prix manuel").fill("1400");
   await page.getByRole("button", { name: "Actualiser l’estimation" }).click();

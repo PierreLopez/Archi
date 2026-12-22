@@ -23,18 +23,19 @@ export type WorkCriteria = {
 };
 
 const fields = [
-  { key: "work_type", name: "Type de travaux", options: workTypes },
-  { key: "finish_level", name: "Gamme", options: finishLevels },
-  { key: "initial_condition", name: "État initial du bien", options: conditions },
+  { key: "initial_condition", name: "État du bien", options: conditions, symbol: "choice-window" },
+  { key: "work_type", name: "Type de travaux", options: workTypes, symbol: "choice-masonry" },
+  { key: "finish_level", name: "Gamme", options: finishLevels, symbol: "choice-layers" },
 ] as const;
 
 type SaveState = "idle" | "pending" | "saving" | "saved" | "error" | "expired";
 
-export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
+export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onSaved }: {
   projectId: string;
   initial: Partial<WorkCriteria>;
   login: string;
   onDirtyChange: (dirty: boolean) => void;
+  onSaved: (complete: boolean) => void;
 }) {
   const [values, setValues] = useState(initial);
   const [status, setStatus] = useState<SaveState>("idle");
@@ -72,6 +73,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
       if (!result.ok) throw new Error();
       const remaining = pending.current.size > 0;
       onDirtyChange(remaining);
+      if (!remaining) onSaved(fields.every(({ key }) => Boolean(latest.current[key])));
       setStatus(remaining ? "pending" : "saved");
     } catch {
       for (const key of changes) pending.current.add(key);
@@ -85,13 +87,14 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
     status === "pending" || status === "saving" || status === "error" || status === "expired");
 
   return <div className="criteria-form">
-    {fields.map((field) => <fieldset className="property-options" key={field.key}>
+    {fields.map((field) => <fieldset className="property-options" data-criterion={field.key} key={field.key}>
       <legend>{field.name}</legend>
       <div>
         {field.options.map(([value, label]) => <label key={value}>
           <input type="radio" name={field.key} value={value} checked={values[field.key] === value}
             onChange={() => choose(field.key, value)} />
-          {label}
+          <span className={`choice-symbol ${field.symbol}`} aria-hidden="true" />
+          <span>{label}</span>
         </label>)}
       </div>
     </fieldset>)}
@@ -106,5 +109,11 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
       <p role="alert">Enregistrement impossible. Vos choix restent affichés.</p>
       <button type="button" className="secondary" onClick={() => { void save(); }}>Réessayer</button>
     </>}
+    <div className="flow-actions">
+      <button type="button" disabled={!fields.every(({ key }) => values[key]) || !["idle", "saved"].includes(status)}
+        onClick={() => window.location.assign(`/projets/${projectId}/estimation`)}>
+        Voir l’estimation <span aria-hidden="true">→</span>
+      </button>
+    </div>
   </div>;
 }
