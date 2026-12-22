@@ -66,3 +66,11 @@ def test_invalid_credentials(monkeypatch):
     monkeypatch.setattr(main, "supabase_request", lambda *args, **kwargs: httpx.Response(400))
     response = client.post("/api/auth/sign-in", json={"email": "test@example.test", "password": "fake"})
     assert response.status_code == 401
+
+
+def test_invalid_password_is_not_reflected():
+    password = "fake-password-" * 30
+    response = client.post("/api/auth/sign-in", json={"email": "test@example.test", "password": password})
+    assert response.status_code == 422
+    assert password not in response.text
+    assert "input" not in response.json()["detail"][0]

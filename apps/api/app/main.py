@@ -4,6 +4,8 @@ from typing import Annotated
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -41,6 +43,12 @@ def supabase_request(method: str, path: str, token: str | None = None, **kwargs)
         return httpx.request(method, f"{root.rstrip('/')}{path}", headers=headers, timeout=5, **kwargs)
     except httpx.RequestError as exc:
         raise HTTPException(503, "Supabase indisponible") from exc
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, exc: RequestValidationError):
+    errors = [{key: item[key] for key in ("loc", "msg", "type")} for item in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.get("/api/health")

@@ -13,6 +13,7 @@ test("connexion, liste vide et déconnexion", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );
+  await expect(page.locator("form")).toHaveAttribute("method", "post");
   await page.screenshot({ path: test.info().outputPath("connexion.png") });
   await page.getByLabel("Adresse e-mail").fill("architecte@example.test");
   await page.getByLabel("Mot de passe").fill("test-seulement");

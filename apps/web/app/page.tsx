@@ -46,7 +46,7 @@ export default function Home() {
         <section>
           <h1>Connexion</h1>
           <p>Accédez à votre espace avec le compte créé sur invitation.</p>
-          <form onSubmit={signIn}>
+          <form method="post" onSubmit={signIn}>
             <label>Adresse e-mail<input name="email" type="email" autoComplete="username" required /></label>
             <label>Mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>
             <button type="submit" disabled={loading}>{loading ? "Connexion…" : "Se connecter"}</button>
