@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSettings } from "./architect-fees";
 
+import { ReferenceDialog } from "./reference-detail";
 import { CorrectionForm, CorrectionHistory, type Correction, type Version } from "./estimate-corrections";
 
 type Comparable = {
@@ -40,11 +41,16 @@ function amount(value: string) {
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
-function ComparableRows({ items }: { items: Comparable[] }) {
+function ComparableRows({ items, onReference }: { items: Comparable[]; onReference: (id: string) => void }) {
   return <ul className="comparable-list">
     {items.map((item) => <li key={item.id}>
       <div>
-        <strong>{item.name}</strong>
+        <strong>{/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(item.id) ?
+          <a className="comparable-link" href={`/references/${item.id}`} onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            onReference(item.id);
+          }}>{item.name}</a> : item.name}</strong>
         <small>{item.date ? dateFR.format(new Date(item.date + "T00:00:00Z")) : "Date inconnue"} · {sources[item.source]}</small>
         {item.missing.length > 0 && <small>Critères incomplets</small>}
       </div>
@@ -56,7 +62,7 @@ function ComparableRows({ items }: { items: Comparable[] }) {
   </ul>;
 }
 
-function EstimateSources({ result }: { result: Result }) {
+function EstimateSources({ result, onReference }: { result: Result; onReference: (id: string) => void }) {
   const count = result.comparables.length;
   return <details className="estimate-sources">
     <summary>Sources du calcul</summary>
@@ -84,10 +90,10 @@ function EstimateSources({ result }: { result: Result }) {
     {result.source === "grid" && <p className="source-note">Aucun comparable exploitable</p>}
     {count > 0 && <details className="source-references">
       <summary>{count} {count === 1 ? "chantier retenu" : "chantiers retenus"}</summary>
-      <ComparableRows items={result.comparables.slice(0, 3)} />
+      <ComparableRows items={result.comparables.slice(0, 3)} onReference={onReference} />
       {count > 3 && <details className="source-references">
         <summary>{count - 3} {count === 4 ? "autre chantier" : "autres chantiers"}</summary>
-        <ComparableRows items={result.comparables.slice(3)} />
+        <ComparableRows items={result.comparables.slice(3)} onReference={onReference} />
       </details>}
     </details>}
   </details>;
@@ -103,6 +109,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
   projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
 }) {
   const [result, setResult] = useState<Result>();
+  const [reference, setReference] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
   const [manual, setManual] = useState(false);
@@ -304,8 +311,9 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
           onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
           onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
       </details>}
-      <EstimateSources result={result} />
+      <EstimateSources result={result} onReference={setReference} />
     </>}
+    {reference && <ReferenceDialog id={reference} login={login} onClose={() => setReference(undefined)} />}
     {(result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
       open={error === "tariff_missing" ? true : undefined}>
       <summary>Tarif travaux et TVA</summary>

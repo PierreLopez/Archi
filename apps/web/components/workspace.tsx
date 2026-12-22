@@ -10,11 +10,12 @@ import { WorkCriteriaForm } from "./work-criteria";
 import { WorkLots } from "./work-lots";
 import { InitialEstimate } from "./initial-estimate";
 import { EstimateSteps } from "./estimate-steps";
+import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false }: {
-  projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean;
+export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false, references }: {
+  projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean; references?: ReferenceView;
 }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
@@ -24,7 +25,8 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
-  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : lots ? "/lots" : estimate ? "/estimation" : ""}`)}`
+  const referencesOpen = Boolean(references);
+  const login = references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : lots ? "/lots" : estimate ? "/estimation" : ""}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
@@ -47,7 +49,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
         if (!controller.signal.aborted) setLoaded({ error: "Impossible de charger les projets." });
       }
     }
-    void read();
+    if (!referencesOpen) void read();
     function restore(event: PageTransitionEvent) {
       if (event.persisted) window.location.reload();
     }
@@ -58,7 +60,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       stopObserving();
       window.removeEventListener("pageshow", restore);
     };
-  }, [endpoint, login, projectId, revision]);
+  }, [endpoint, login, projectId, referencesOpen, revision]);
 
   async function signOut() {
     if (unsaved && !window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) return;
@@ -78,20 +80,25 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
   return <div className="workspace">
     <aside className="sidebar">
       <span className="brand">Archi</span>
-      <nav aria-label="Navigation principale">
+      <nav className="workspace-nav" aria-label="Navigation principale">
         {/* A document navigation lets the browser warn if autosave hasn't finished. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/projets" className="project-nav" aria-current={projectId || create ? undefined : "page"}>
+        <a href="/projets" className="project-nav" aria-current={projectId || create || referencesOpen ? undefined : "page"}>
           <span className="folder-icon" aria-hidden="true" />Projets
+        </a>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/references" className="project-nav reference-nav" aria-current={referencesOpen ? "page" : undefined}>
+          <span className="reference-icon" aria-hidden="true" />Références
         </a>
       </nav>
       <button className="secondary" disabled={busy} onClick={signOut}>Se déconnecter</button>
     </aside>
     <main className="work-content">
-      {!projectId && !create && <h1>Projets</h1>}
+      {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
+      {!references && !projectId && !create && <h1>Projets</h1>}
       {!projectId && !create && loaded && "projects" in loaded &&
         <Link className="action" href="/projets/nouveau">Nouveau projet</Link>}
-      {!loaded && <p role="status">Chargement…</p>}
+      {!references && !loaded && <p role="status">Chargement…</p>}
       {loaded && "error" in loaded && <>
         <p role="alert">{loaded.error}</p>
         <button className="secondary" onClick={() => { setLoaded(undefined); retry(revision + 1); }}>Réessayer</button>

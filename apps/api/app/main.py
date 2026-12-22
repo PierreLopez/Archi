@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from .estimation import (
     Criteria, MissingTariff, Price, Rate, Reference, Rules, cents, initial_estimate,
@@ -17,6 +18,9 @@ from .estimation import (
 
 from .corrections import Correction, CorrectionTooLarge, LotRule, apply_correction
 from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
+from .reference_import import (
+    LOT_NAMES, MAX_IMPORT_BYTES, ImportFormatError, ReferenceInput, csv_template, parse_reference_file, reference_record,
+)
 from .work_lots import LotPlan, LotSheet, UnresolvedAllocation, apply_lot_sheet, propose_lots
 
 app = FastAPI(title="Archi API", version="0.1.0")
@@ -340,10 +344,94 @@ def load_cost_references(token: str):
         if cursor:
             params["id"] = f"gt.{cursor}"
         page = database_rows("cost_references", token, params)
-        references.extend(Reference.model_validate(row) for row in page)
+        for row in page:
+            try:
+                references.append(Reference.model_validate(row))
+            except ValidationError:
+                # Reject incomplete legacy or directly inserted malformed reference values without losing valid rows.
+                continue
         if len(page) < 500:
             return references
         cursor = page[-1]["id"]
+
+
+REFERENCE_FIELDS = ",".join(Reference.model_fields) + ",initial_ht"
+REFERENCE_CARD_FIELDS = (
+    "id,name,completed_on,area_m2,municipality,department,region,work_type,finish_level,"
+    "initial_condition,initial_ht,final_ht,quotes_ht,retained_ht"
+)
+
+
+@app.get("/api/references")
+def list_references(token: UserToken, page: Annotated[int, Query(ge=1, le=10000)] = 1):
+    rows = database_rows("cost_references", token, {
+        "select": REFERENCE_CARD_FIELDS, "order": "completed_on.desc.nullslast,id.asc",
+        "limit": 25, "offset": (page - 1) * 24,
+    })
+    return private_json({"references": rows[:24], "next": page + 1 if len(rows) == 25 and page < 10000 else None})
+
+
+@app.get("/api/references/catalog")
+def reference_catalog(_token: UserToken):
+    return private_json(LOT_NAMES)
+
+
+@app.get("/api/references/template")
+def reference_template(_token: UserToken):
+    return Response(csv_template(), media_type="text/csv", headers={
+        "Content-Disposition": 'attachment; filename="archi-references.csv"', "Cache-Control": "private, no-store",
+    })
+
+
+@app.get("/api/references/{reference_id}")
+def get_reference(reference_id: UUID, token: UserToken):
+    rows = database_rows("cost_references", token, {"select": REFERENCE_FIELDS, "id": f"eq.{reference_id}"})
+    if not rows:
+        raise HTTPException(404, "Référence introuvable")
+    return private_json({"reference": rows[0], "lot_names": LOT_NAMES})
+
+
+def insert_references(references: list[ReferenceInput], identity: Identity):
+    if not identity.user_id:
+        raise HTTPException(503, "Enregistrement de références indisponible")
+    rows = [reference_record(reference, identity.user_id) for reference in references]
+    unique = {row["id"]: row for row in rows}
+    response = supabase_request(
+        "POST", "/rest/v1/cost_references", identity.token,
+        prefer="resolution=ignore-duplicates,return=representation",
+        params={"select": "id", "on_conflict": "id"}, json=list(unique.values()),
+    )
+    if not response.is_success:
+        raise HTTPException(503, "Enregistrement de références indisponible")
+    return rows, len(response.json())
+
+
+@app.post("/api/references", dependencies=[Depends(same_origin)])
+def create_reference(data: ReferenceInput, identity: Annotated[Identity, Depends(require_identity)]):
+    rows, inserted = insert_references([data], identity)
+    return JSONResponse({"id": rows[0]["id"], "duplicate": not inserted},
+                        status_code=201 if inserted else 200, headers={"Cache-Control": "private, no-store"})
+
+
+def process_reference_import(data: bytes, format: Literal["csv", "xlsx"], identity: Identity):
+    try:
+        valid, errors = parse_reference_file(data, format)
+    except ImportFormatError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    inserted = insert_references(valid, identity)[1] if valid else 0
+    return private_json({"created": inserted, "duplicates": len(valid) - inserted, "errors": errors})
+
+
+@app.post("/api/references/import", dependencies=[Depends(same_origin)])
+async def import_references(
+    request: Request, identity: Annotated[Identity, Depends(require_identity)], format: Literal["csv", "xlsx"],
+):
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_IMPORT_BYTES:
+            raise HTTPException(413, "Le fichier ne doit pas dépasser 3 Mo.")
+        data.extend(chunk)
+    return await run_in_threadpool(process_reference_import, bytes(data), format, identity)
 
 
 def save_version(

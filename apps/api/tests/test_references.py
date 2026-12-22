@@ -1,0 +1,127 @@
+from datetime import date
+from io import BytesIO
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+
+from app import main
+from app.reference_import import MAX_IMPORT_BYTES
+
+A = "1b2c3d4e-0000-0000-0000-000000000001"
+B = "1b2c3d4e-0000-0000-0000-000000000002"
+HEADERS = {"Authorization": "Bearer architect-a"}
+OTHER = {"Authorization": "Bearer architect-b"}
+
+
+@pytest.fixture
+def library(monkeypatch):
+    projects = {}
+
+    def upstream(method, path, token, **kwargs):
+        account = {"architect-a": A, "architect-b": B}.get(token)
+        assert account is not None
+        if path == "/auth/v1/user":
+            return httpx.Response(200, json={"id": account})
+        assert path == "/rest/v1/cost_references"
+        if method == "POST":
+            assert kwargs["prefer"] == "resolution=ignore-duplicates,return=representation"
+            assert kwargs["params"] == {"select": "id", "on_conflict": "id"}
+            inserted = []
+            for row in kwargs["json"]:
+                assert "owner_id" not in row
+                if row["id"] not in projects:
+                    projects[row["id"]] = (account, row)
+                    inserted.append({"id": row["id"]})
+            return httpx.Response(201, json=inserted)
+        params = kwargs["params"]
+        source = [row for owner, row in projects.values() if account == owner]
+        if "id" in params:
+            source = [row for row in source if params["id"] == f'eq.{row["id"]}']
+        return httpx.Response(200, json=source)
+
+    monkeypatch.setattr(main, "supabase_request", upstream)
+    return TestClient(main.app), projects
+
+
+def test_manual_reference_is_private_preserves_cost_sources_and_can_be_retried(library):
+    client, _ = library
+    data = {
+        "name": "Atelier de Lyon", "completed_on": "2025-01-03", "area_m2": "75.00",
+        "municipality": "Lyon", "department": "69", "region": "Auvergne-Rhône-Alpes",
+        "work_type": "full_renovation", "initial_condition": "fair", "finish_level": "standard",
+        "initial_ht": "90000", "retained_ht": "95000", "final_ht": "102000",
+        "lot_costs": {"electricity": {"retained_ht": "2500", "quotes_ht": "3000", "final_ht": "0.00"}},
+    }
+    created = client.post("/api/references", json=data, headers=HEADERS)
+    assert created.status_code == 201
+    reference_id = created.json()["id"]
+    restarted = client.post("/api/references", json=data | {"area_m2": "75"}, headers=HEADERS)
+    assert restarted.status_code == 200 and restarted.json() == {"id": reference_id, "duplicate": True}
+    detail = client.get(f"/api/references/{reference_id}", headers=HEADERS).json()["reference"]
+    assert detail["initial_ht"] == "90000" and detail["retained_ht"] == "95000"
+    assert detail["lot_costs"]["electricity"] == {"retained_ht": "2500", "quotes_ht": "3000", "final_ht": "0"}
+    assert client.get(f"/api/references/{reference_id}", headers=OTHER).status_code == 404
+    assert client.get("/api/references", headers=OTHER).json()["references"] == []
+    assert client.get("/api/references", headers=HEADERS).json()["references"][0]["id"] == reference_id
+    assert client.post("/api/references", json=data).status_code == 401
+    assert client.post("/api/references", json=data | {"owner_id": B}, headers=HEADERS).status_code == 422
+    assert client.post("/api/references", json=data, headers=HEADERS | {"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/api/references", json=data, headers=OTHER).json()["id"] != reference_id
+
+
+def test_csv_accepts_good_rows_reports_invalid_ones_and_deduplicates(library):
+    client, projects = library
+    csv = (
+        "\ufeffnom;surface_m2;date;departement;travaux;budget_retenu_ht;electricity_cout_final_ht\n"
+        "Miromesnil;80,25;04/03/2024;01;Rénovation complète;0;\n"
+        "Invalide;non;2024-03-04;;Imprévu;;;\n"
+        "Atelier;90;2024-01-01;;Rafraîchissement;;0\n"
+        "Atelier;90,00;2024-01-01;;refresh;;0,00\n"
+    )
+    # A row wider than the template is reported at its actual file location.
+    response = client.post("/api/references/import?format=csv", content=csv.encode(), headers=HEADERS)
+    assert response.status_code == 200
+    output = response.json()
+    assert output["created"] == 2 and output["duplicates"] == 1
+    assert output["errors"][0]["line"] == 3
+    rows = {row["name"]: row for _, row in projects.values()}
+    assert rows["Miromesnil"]["retained_ht"] == "0" and rows["Miromesnil"]["lot_costs"] == {}
+    assert rows["Miromesnil"]["department"] == "01" and rows["Miromesnil"]["completed_on"] == "2024-03-04"
+    assert rows["Atelier"]["retained_ht"] is None
+    assert rows["Atelier"]["lot_costs"]["electricity"]["final_ht"] == "0"
+    assert client.post("/api/references/import?format=csv", content=csv.encode(), headers=HEADERS).json()["created"] == 0
+
+
+def test_excel_import_uses_first_sheet_and_reports_invalid_values_and_formulas(library):
+    client, projects = library
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["nom", "surface_m2", "date", "budget_retenu_ht"])
+    sheet.append(["Premier", 84, date(2024, 6, 12), 0])
+    sheet.append(["Invalide", -8, None, None])
+    sheet.append(["Formule", "=4+3", None, None])
+    workbook.create_sheet().append(["Feuille ignorée"])
+    data = BytesIO()
+    workbook.save(data)
+    result = client.post("/api/references/import?format=xlsx", headers=HEADERS, content=data.getvalue())
+    assert result.status_code == 200
+    assert result.json() == {"created": 1, "duplicates": 0, "errors": [
+        {"line": 3, "column": "surface_m2", "message": "nombre strictement positif attendu"},
+        {"line": 4, "column": "", "message": "Formule non acceptée ou cellule hors du modèle."},
+    ]}
+    first = next(iter(projects.values()))[1]
+    assert first["completed_on"] == "2024-06-12" and first["retained_ht"] == "0"
+
+
+def test_invalid_files_and_template_do_not_write_references(library):
+    client, projects = library
+    template = client.get("/api/references/template", headers=HEADERS)
+    assert template.status_code == 200 and template.text.startswith("\ufeffnom;")
+    assert "electricity_cout_final_ht" in template.text
+    for format, contents in [("csv", b"first;unrecognized\na;b"), ("xlsx", b"invalid archive")]:
+        result = client.post(f"/api/references/import?format={format}", content=contents, headers=HEADERS)
+        assert result.status_code == 422
+    assert client.post("/api/references/import?format=csv", content=b"a" * (MAX_IMPORT_BYTES + 1), headers=HEADERS).status_code == 413
+    assert not projects
