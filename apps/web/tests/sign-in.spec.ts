@@ -29,5 +29,5 @@ test("identifiants refusés", async ({ page }) => {
   await page.getByLabel("Adresse e-mail").fill("architecte@example.test");
   await page.getByLabel("Mot de passe").fill("incorrect");
   await page.getByRole("button", { name: "Se connecter" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Adresse e-mail ou mot de passe incorrect.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Adresse e-mail ou mot de passe incorrect.");
 });
