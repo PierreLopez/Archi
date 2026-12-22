@@ -1,0 +1,98 @@
+import { expect, test } from "@playwright/test";
+
+const project = {
+  id: "11111111-1111-1111-1111-111111111111", name: "Atelier fictif",
+  address: "Rue de test", property_type: "Maison", area_m2: "80",
+  estimate: { status: "draft", work_type: "full_renovation", finish_level: "standard", initial_condition: "fair" },
+};
+const path = `/projets/${project.id}/estimation`;
+const api = `**/api/projects/${project.id}`;
+const result = {
+  price_per_m2_ht: "1200.00", budget_ht: "96000.00", vat: "19200.00", vat_rate: "0.20",
+  budget_ttc: "115200.00", source: "grid", rule_source: "default", grid_price: "1200.00",
+  comparable_price: null, grid_weight: "1", comparable_weight: "0", comparables: [],
+};
+const fees = {
+  settings: { mission: "full", mode: "grid" }, amount_ht: "12480.00",
+  vat: "2496.00", amount_ttc: "14976.00", effective_rate: "0.13", proposed_rate: "0.13",
+  decision_required: false,
+};
+
+test("choix de la mission, montant et taux, puis ajustement personnalisé", async ({ page }) => {
+  let quote: object = result;
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => {
+    const data = route.request().postDataJSON().fee_settings;
+    if (data?.mode === "grid") {
+      expect(data).toEqual({ mission: "full", mode: "grid" });
+      quote = { ...result, fees };
+    }
+    if (data?.mode === "rate") {
+      expect(data).toEqual({ mission: "full", mode: "rate", rate: "0.100000" });
+      quote = { ...result, fees: {
+        ...fees, settings: data, amount_ht: "9600.00", vat: "1920.00",
+        amount_ttc: "11520.00", effective_rate: "0.10",
+      } };
+    }
+    return route.fulfill({ json: quote });
+  });
+  await page.goto(path);
+  await page.getByLabel("Mission", { exact: true }).selectOption("full");
+  await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
+  await expect(page.getByText(/12\s480,00/)).toBeVisible();
+  await expect(page.getByText(/Grille · 13/)).toBeVisible();
+  const panel = page.locator("details.fee-details");
+  if (await panel.getAttribute("open") === null) await panel.locator("summary").click();
+  await expect(panel.getByText(/14\s976,00/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: test.info().outputPath("honoraires.png"), fullPage: true });
+  await page.getByLabel("Mode de calcul").selectOption("rate");
+  await page.getByLabel("Taux d’honoraires (%)").fill("10");
+  await page.getByRole("button", { name: "Actualiser les honoraires" }).click();
+  await expect(page.getByText(/9\s600,00/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Taux personnalisé · 10/)).toBeVisible();
+});
+
+test("un forfait après changement du budget demande une décision", async ({ page }) => {
+  const prior = {
+    ...fees, settings: { mission: "full", mode: "manual", amount_ht: "8000.00" },
+    amount_ht: null, effective_rate: null, vat: null, amount_ttc: null, decision_required: true,
+  };
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => {
+    const data = route.request().postDataJSON().fee_decision;
+    if (!data) return route.fulfill({ json: { ...result, budget_ht: "100000.00", fees: prior } });
+    expect(data).toEqual({ choice: "keep", budget_ht: "100000.00" });
+    return route.fulfill({ json: {
+      ...result, budget_ht: "100000.00", fees: { ...prior, amount_ht: "8000.00",
+        vat: "1600.00", amount_ttc: "9600.00", effective_rate: "0.08", decision_required: false },
+    } });
+  });
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: "Le budget travaux a changé" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recalculer au taux grille" })).toBeVisible();
+  await page.getByRole("button", { name: "Conserver le forfait" }).click();
+  await expect(page.getByText(/Forfait · 8/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Le budget travaux a changé" })).toHaveCount(0);
+});
+
+test("saisie directe du forfait HT", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => {
+    const data = route.request().postDataJSON().fee_settings;
+    if (!data) return route.fulfill({ json: result });
+    expect(data).toEqual({ mission: "design", mode: "manual", amount_ht: "7000" });
+    return route.fulfill({ json: { ...result, fees: {
+      ...fees, settings: data, amount_ht: "7000.00", effective_rate: "0.0729166667",
+      vat: "1400.00", amount_ttc: "8400.00",
+    } } });
+  });
+  await page.goto(path);
+  await page.getByLabel("Mission", { exact: true }).selectOption("design");
+  await page.getByLabel("Mode de calcul").selectOption("manual");
+  await page.getByLabel("Forfait d’honoraires HT (€)").fill("7000");
+  await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
+  await expect(page.getByText(/7\s000,00/)).toBeVisible();
+  await expect(page.getByText(/Forfait · 7/)).toBeVisible();
+});

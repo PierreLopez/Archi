@@ -1,0 +1,139 @@
+from decimal import Decimal as D
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.fees import FeeBand, FeeSettings, calculate_fees
+
+BANDS = [
+    {"min_area_m2": "0", "design": "0.08", "consultation": "0.11", "full": "0.15"},
+    {"min_area_m2": "50", "design": "0.07", "consultation": "0.10", "full": "0.13"},
+    {"min_area_m2": "100", "design": "0.06", "consultation": "0.09", "full": "0.12"},
+    {"min_area_m2": "200", "design": "0.05", "consultation": "0.08", "full": "0.10"},
+]
+GRID = [FeeBand.model_validate(band) for band in BANDS]
+ID = "11111111-1111-1111-1111-111111111111"
+URL = f"/api/projects/{ID}/initial-estimate"
+HEADERS = {"Authorization": "Bearer architect"}
+
+
+@pytest.mark.parametrize("surface,mission,rate", [
+    ("49.99", "design", "0.08"), ("50", "design", "0.07"), ("99.99", "full", "0.13"),
+    ("100", "consultation", "0.09"), ("199.99", "full", "0.12"), ("200", "full", "0.10"),
+])
+def test_grid_thresholds_and_missions(surface, mission, rate):
+    result = calculate_fees(FeeSettings(mission=mission, mode="grid"), D(surface),
+                            D("100000"), D("0.20"), GRID, "default")
+    assert result.effective_rate == D(rate)
+    assert result.amount_ht == D("100000") * D(rate)
+    assert result.amount_ttc == result.amount_ht + result.vat
+
+
+def test_custom_rate_rounding_and_zero_budget_manual():
+    precise = FeeSettings(mission="design", mode="rate", rate="0.5")
+    result = calculate_fees(precise, D(80), D("1.01"), D("0.20"), GRID, "default")
+    assert (result.amount_ht, result.vat, result.amount_ttc) == (D("0.51"), D("0.10"), D("0.61"))
+    manual = FeeSettings(mission="full", mode="manual", amount_ht="80")
+    result = calculate_fees(manual, D(80), D("0"), D("0.10"), GRID, "default")
+    assert result.amount_ht == D(80) and result.amount_ttc == D(88) and result.effective_rate is None
+
+
+@pytest.mark.parametrize("settings", [
+    {"mission": "unknown", "mode": "grid"},
+    {"mission": "full", "mode": "rate"},
+    {"mission": "full", "mode": "manual", "amount_ht": -1},
+    {"mission": "full", "mode": "grid", "rate": "0"},
+    {"mission": "full", "mode": "manual", "amount_ht": "10", "rate": "0.15"},
+])
+def test_invalid_fee_modes(settings):
+    with pytest.raises(ValueError):
+        FeeSettings.model_validate(settings)
+
+
+@pytest.fixture
+def scenario(monkeypatch):
+    draft = {"status": "draft", "work_type": "full_renovation", "finish_level": "standard", "initial_condition": "fair"}
+    project = {"address": "Rue fictive, 75001 Paris", "area_m2": "80", "estimate": draft}
+    rules = {
+        "prices": [draft | {"price": "1200"}], "fees": BANDS,
+        "vat_rate": "0.20", "grid_weight": "0.70", "minimum_score": "0.60", "reference_limit": 5,
+        "weights": {"work_type": "0.30", "finish_level": "0.25", "area": "0.20",
+                    "initial_condition": "0.15", "location": "0.10"},
+    }
+    versions = []
+
+    def upstream(method, path, token, **kwargs):
+        assert token == "architect"
+        if path == "/auth/v1/user":
+            return httpx.Response(200, json={"id": ID})
+        if path == "/rest/v1/projects":
+            return httpx.Response(200, json=[project])
+        if path == "/rest/v1/default_rules":
+            return httpx.Response(200, json=[{"rules": rules}])
+        if path in ("/rest/v1/architect_rules", "/rest/v1/cost_references"):
+            return httpx.Response(200, json=[])
+        assert path == "/rest/v1/estimate_versions"
+        return httpx.Response(200, json=versions[-1:])
+
+    def persist(project_id, actor, inputs, snapshot):
+        assert str(project_id) == ID and actor == ID
+        versions.append({"inputs": inputs.model_dump(mode="json"), "result": snapshot})
+        return True
+
+    monkeypatch.setattr(main, "supabase_request", upstream)
+    monkeypatch.setattr(main, "save_version", persist)
+    api = TestClient(main.app)
+    return lambda data: api.post(URL, headers=HEADERS, json=data), versions, rules, project
+
+
+def test_fee_only_edit_does_not_recalculate_work_tariff(scenario):
+    post, versions, rules, _ = scenario
+    before = post({}).json()
+    assert before["budget_ht"] == "96000.00"
+    rules["prices"][0]["price"] = "1900"
+    result = post({"fee_settings": {"mission": "full", "mode": "grid"}}).json()
+    assert result["budget_ht"] == before["budget_ht"]
+    assert result["fees"]["amount_ht"] == "12480.00"
+    assert result["fees"]["vat"] == "2496.00"
+    assert result["fees"]["effective_rate"] == "0.13"
+    assert versions[0]["result"] == before
+
+
+def test_custom_rate_tracks_the_updated_budget_and_vat(scenario):
+    post, _, _, _ = scenario
+    result = post({"fee_settings": {"mission": "design", "mode": "rate", "rate": "0.1"}}).json()
+    assert result["fees"]["amount_ht"] == "9600.00"
+    result = post({"manual_price": "1250", "vat_rate": "0.1"}).json()
+    assert result["budget_ht"] == "100000.00"
+    assert result["fees"]["amount_ht"] == "10000.00"
+    assert result["fees"]["vat"] == "1000.00"
+
+
+@pytest.mark.parametrize("decision,amount,mode", [("keep", "8000.00", "manual"), ("automatic", "13000.00", "grid")])
+def test_manual_amount_requires_choice_on_new_budget(scenario, decision, amount, mode):
+    post, _, _, _ = scenario
+    initial = post({"fee_settings": {"mission": "full", "mode": "manual", "amount_ht": "8000"}}).json()
+    assert initial["fees"]["amount_ht"] == "8000.00"
+    unchanged = post({"vat_rate": "0.10"}).json()
+    assert unchanged["fees"]["amount_ht"] == "8000.00" and unchanged["fees"]["vat"] == "800.00"
+    waiting = post({"manual_price": "1250"}).json()
+    assert waiting["fees"]["decision_required"] is True
+    assert waiting["fees"]["amount_ht"] is None
+    assert post({}).json()["fees"]["decision_required"] is True
+    stale = post({"fee_decision": {"choice": decision, "budget_ht": "96000"}})
+    assert stale.status_code == 409
+    final = post({"fee_decision": {"choice": decision, "budget_ht": "100000"}}).json()
+    assert final["budget_ht"] == "100000.00"
+    assert final["fees"]["decision_required"] is False
+    assert final["fees"]["amount_ht"] == amount
+    assert final["fees"]["settings"]["mode"] == mode
+
+
+def test_grid_rate_tracks_surface_band(scenario):
+    post, _, _, project = scenario
+    assert post({"fee_settings": {"mission": "consultation", "mode": "grid"}}).json()["fees"]["effective_rate"] == "0.10"
+    project["area_m2"] = "100"
+    result = post({}).json()
+    assert result["budget_ht"] == "120000.00" and result["fees"]["amount_ht"] == "10800.00"

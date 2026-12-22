@@ -12,8 +12,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .estimation import (
-    Criteria, MissingTariff, Price, Rate, Reference, Rules, initial_estimate,
+    Criteria, MissingTariff, Price, Rate, Reference, Rules, cents, initial_estimate,
 )
+
+from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
 
 app = FastAPI(title="Archi API", version="0.1.0")
 bearer = HTTPBearer(auto_error=False)
@@ -304,6 +306,8 @@ class CalculateInitial(BaseModel):
     manual_price: Price | None = None
     vat_rate: Rate | None = None
     use_grid: bool = False
+    fee_settings: FeeSettings | None = None
+    fee_decision: FeeDecision | None = None
 
 
 def database_rows(path: str, token: str, params: dict):
@@ -313,7 +317,7 @@ def database_rows(path: str, token: str, params: dict):
     return response.json()
 
 
-def load_estimation_rules(token: str):
+def load_rule_values(token: str):
     default = database_rows("default_rules", token, {"id": "eq.1", "select": "rules"})
     personal = database_rows("architect_rules", token, {"select": "rules", "limit": 1})
     if not default:
@@ -321,7 +325,7 @@ def load_estimation_rules(token: str):
     raw = default[0]["rules"]
     if personal:
         raw = raw | personal[0]["rules"]
-    return Rules.model_validate(raw), "personal" if personal else "default"
+    return raw, "personal" if personal else "default"
 
 
 def load_cost_references(token: str):
@@ -376,27 +380,65 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annota
         "select": "inputs,result", "project_id": f"eq.{project_id}", "order": "id.desc", "limit": 1,
     })
     last = previous[0] if previous else None
-    if last and data.manual_price is None and data.vat_rate is None and not data.use_grid:
-        if Criteria.model_validate(last["inputs"]) == criteria:
-            return private_json(last["result"])
+    if data.fee_settings is not None and data.fee_decision is not None:
+        raise HTTPException(422, "Choisissez une seule modification des honoraires")
+    same_inputs = last is not None and Criteria.model_validate(last["inputs"]) == criteria
+    recalculate_works = not same_inputs or data.manual_price is not None or data.use_grid
+    fee_action = data.fee_settings is not None or data.fee_decision is not None
+    if last and not recalculate_works and data.vat_rate is None and not fee_action:
+        return private_json(last["result"])
 
-    manual = None if data.use_grid else data.manual_price
+    prior = last["result"] if last else {}
     vat_rate = data.vat_rate
-    if last:
-        if manual is None and not data.use_grid and last["result"].get("source") == "manual":
-            manual = Decimal(last["result"]["price_per_m2_ht"])
-        if vat_rate is None:
-            vat_rate = Decimal(last["result"]["vat_rate"])
+    if vat_rate is None and "vat_rate" in prior:
+        vat_rate = Decimal(prior["vat_rate"])
+    rule_values = None
     try:
-        effective_rules, rule_source = load_estimation_rules(token)
-        references = load_cost_references(token) if manual is None else []
-        calculated = initial_estimate(criteria, effective_rules, references, rule_source, manual, vat_rate)
+        if recalculate_works:
+            manual = None if data.use_grid else data.manual_price
+            if manual is None and not data.use_grid and prior.get("source") == "manual":
+                manual = Decimal(prior["price_per_m2_ht"])
+            rule_values, rule_source = load_rule_values(token)
+            effective_rules = Rules.model_validate(rule_values)
+            references = load_cost_references(token) if manual is None else []
+            snapshot = initial_estimate(
+                criteria, effective_rules, references, rule_source, manual, vat_rate,
+            ).model_dump(mode="json")
+        else:
+            assert vat_rate is not None
+            budget = Decimal(prior["budget_ht"])
+            vat = cents(budget * vat_rate)
+            snapshot = prior | {"vat_rate": str(vat_rate), "vat": str(vat), "budget_ttc": str(budget + vat)}
+
+        existing = ArchitectFees.model_validate(prior["fees"]) if prior.get("fees") else None
+        settings = data.fee_settings or (existing.settings if existing else None)
+        budget = Decimal(snapshot["budget_ht"])
+        confirmed_budget = existing.budget_at_confirmation if existing and data.fee_settings is None else None
+        if data.fee_decision:
+            if (
+                settings is None or settings.mode != "manual" or confirmed_budget == budget
+                or data.fee_decision.budget_ht != budget
+            ):
+                raise HTTPException(409, {"code": "fee_budget_changed", "message": "Le budget a changé. Actualisez le résultat."})
+            if data.fee_decision.choice == "automatic":
+                settings = FeeSettings(mission=settings.mission, mode="grid")
+            confirmed_budget = None
+        if settings is not None:
+            if data.fee_settings is not None or recalculate_works or existing is None:
+                if rule_values is None:
+                    rule_values, rule_source = load_rule_values(token)
+                bands = [FeeBand.model_validate(band) for band in rule_values.get("fees", [])]
+                source = rule_source
+            else:
+                bands, source = existing.grid, existing.source
+            snapshot["fees"] = calculate_fees(
+                settings, criteria.area_m2, budget, Decimal(snapshot["vat_rate"]), bands, source, confirmed_budget,
+            ).model_dump(mode="json")
     except MissingTariff as exc:
         raise HTTPException(409, {"code": "tariff_missing", "message": "Aucun tarif pour ces critères."}) from exc
-    except ValidationError as exc:
+    except (ValidationError, ValueError) as exc:
         raise HTTPException(503, "Règles ou références de calcul invalides") from exc
 
-    snapshot = calculated.model_dump(mode="json")
     stored = save_version(project_id, identity.user_id, criteria, snapshot)
     if not stored:
         raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})

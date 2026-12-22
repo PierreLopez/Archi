@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSettings } from "./architect-fees";
 
 type Comparable = {
   id: string; name: string; date: string | null;
@@ -11,8 +12,12 @@ type Result = {
   price_per_m2_ht: string; budget_ht: string; vat: string; vat_rate: string; budget_ttc: string;
   source: "grid" | "mixed" | "manual"; rule_source: "default" | "personal"; grid_price: string | null;
   comparable_price: string | null; grid_weight: string; comparable_weight: string; comparables: Comparable[];
+  fees?: Fees;
 };
-type Options = { manual_price?: string; vat_rate?: string; use_grid?: boolean };
+type Options = {
+  manual_price?: string; vat_rate?: string; use_grid?: boolean; fee_settings?: FeeSettings;
+  fee_decision?: { choice: "keep" | "automatic"; budget_ht: string };
+};
 
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 4 });
@@ -140,6 +145,8 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
     void calculate(options);
   }
 
+  const fees = result?.fees;
+
   return <section className="estimate-panel" aria-labelledby="estimate-title">
     <h2 id="estimate-title">Estimation initiale</h2>
     {busy && <p role="status">Calcul de l’estimation…</p>}
@@ -147,7 +154,11 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
     {error === "criteria_missing" && <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>}
     {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. Saisissez un prix au m² pour ce projet.</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
-    {error && !["criteria_missing", "tariff_missing", "session"].includes(error) && <>
+    {error === "fee_budget_changed" && <>
+      <p role="alert">Le budget a changé. Actualisez le résultat avant de confirmer les honoraires.</p>
+      <button className="secondary" type="button" onClick={() => { void calculate(); }}>Actualiser le résultat</button>
+    </>}
+    {error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed"].includes(error) && <>
       <p role="alert">Le calcul ou son enregistrement a échoué. Les données saisies restent disponibles.</p>
       <button className="secondary" type="button" onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
     </>}
@@ -155,11 +166,44 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       <p className="draft-label">Estimation provisoire</p>
       <dl className="estimate-totals">
         <div><dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd></div>
-        <div><dt>Honoraires HT</dt><dd>À calculer</dd></div>
+        <div>
+          <dt>Honoraires HT</dt>
+          <dd className={fees?.amount_ht != null ? "estimate-total" : undefined}>
+            {fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}
+          </dd>
+          {fees && !fees.decision_required && <small className="fee-hint">
+            {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
+          </small>}
+        </div>
         <div><dt>Prix au m² HT</dt><dd>{amount(result.price_per_m2_ht)} / m²</dd></div>
         <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
+      {fees?.decision_required && <section className="fee-decision" aria-labelledby="fee-decision-title">
+        <h3 id="fee-decision-title">Le budget travaux a changé</h3>
+        <p>Conserver le forfait de {amount(fees.settings.amount_ht ?? "0")} HT ?</p>
+        <div>
+          <button type="button" disabled={busy} onClick={() => { void calculate({
+            fee_decision: { choice: "keep", budget_ht: result.budget_ht },
+          }); }}>Conserver le forfait</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => { void calculate({
+            fee_decision: { choice: "automatic", budget_ht: result.budget_ht },
+          }); }}>Recalculer au taux grille</button>
+        </div>
+      </section>}
+      <details className="estimate-sources fee-details" open={fees === undefined ? true : undefined}>
+        <summary>{fees ? "Honoraires" : "Calculer les honoraires"}</summary>
+        {fees?.amount_ttc != null && fees.vat != null && <>
+          <p className="fee-hint">{missionNames[fees.settings.mission]}</p>
+          <dl className="fee-breakdown">
+            <div><dt>Taux grille</dt><dd>{pct(fees.proposed_rate)}</dd></div>
+            <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
+            <div><dt>Total TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
+          </dl>
+        </>}
+        {!fees?.decision_required && <ArchitectFeesForm key={JSON.stringify(fees?.settings ?? null)}
+          fees={fees} busy={busy} onSave={(fee_settings) => { void calculate({ fee_settings }); }} />}
+      </details>
       <EstimateSources result={result} />
     </>}
     {(result || error === "tariff_missing") && <form className="estimate-options" method="post" onSubmit={submit}>

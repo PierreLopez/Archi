@@ -90,3 +90,17 @@ a { color: inherit; }
 .estimate-options { max-width: 27rem; }
 .estimate-options .inline-choice { display: flex; align-items: center; gap: var(--space-2); }
 .estimate-options input[type="checkbox"] { width: auto; accent-color: var(--color-accent); }
+
+.fee-details { margin-bottom: var(--space-4); }
+.fee-hint { color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.fee-options { margin-top: var(--space-3); }
+.fee-options select {
+  width: 100%; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control); padding: 0.65rem; font: inherit;
+}
+.fee-breakdown { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0; }
+.fee-breakdown dd { margin: 0; font-weight: 650; }
+.fee-breakdown dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.fee-decision { border: 1px solid var(--color-control-border); border-radius: var(--radius-panel); padding: var(--space-4); margin-bottom: var(--space-4); }
+.fee-decision h3, .fee-decision p { margin: 0 0 var(--space-2); }
+.fee-decision div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
