@@ -19,7 +19,7 @@ function mergeDraft(draft: Draft, latest: Lot[]) {
   const local = new Map(draft.local.map(lot => [lot.key, lot]));
   const base = new Map(draft.base.map(lot => [lot.key, lot]));
   const current = new Map(latest.map(lot => [lot.key, lot]));
-  const same = (left?: Lot, right?: Lot) => JSON.stringify(left) === JSON.stringify(right);
+  const same = (left?: Lot, right?: Lot) => JSON.stringify(lotValues(left)) === JSON.stringify(lotValues(right));
   const conflicts: LotConflict[] = [];
   for (const key of new Set([...base.keys(), ...local.keys()])) {
     const original = base.get(key);
@@ -52,6 +52,17 @@ function scaled(input: string, places: number): bigint {
   const end = whole.length + Number(exponent) + places;
   if (end <= 0 || end > 90) return zero;
   return BigInt((whole + fraction).padEnd(end, "0").slice(0, end));
+}
+
+function lotValues(lot?: Lot) {
+  if (!lot) return undefined;
+  if (lot.mode === "items") {
+    return [lot.name.trim(), "items", (lot.items ?? []).map(item => [
+      item.id, item.name.trim(), scaled(item.quantity, 3).toString(),
+      item.unit.trim(), scaled(item.unit_price_ht, 2).toString(),
+    ])];
+  }
+  return [lot.name.trim(), "total", scaled(lot.amount_ht, 2).toString()];
 }
 
 function euros(cents: bigint) {

@@ -107,7 +107,8 @@ for (const sameLot of [false, true]) {
     let concurrent = false;
     let saved = false;
     const updated = sheet.map(lot => ({
-      ...lot, amount_ht: lot.key === "electricity" ? (sameLot ? "1500.00" : lot.amount_ht) : "3200.00",
+      ...lot, amount_ht: lot.key === "electricity" ? (sameLot ? "1500.00" : "1000") : "3200.00",
+      mode: undefined,
     }));
     await page.route(api, route => route.fulfill({ json: project }));
     await page.route(`${api}/initial-estimate`, route => {
