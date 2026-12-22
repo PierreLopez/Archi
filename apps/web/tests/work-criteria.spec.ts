@@ -75,3 +75,16 @@ test("un choix modifié pendant une requête est sauvegardé ensuite", async ({ 
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
   expect(calls).toEqual([{ finish_level: "economy" }, { finish_level: "standard" }]);
 });
+
+test("une session expirée ne masque pas les choix non enregistrés", async ({ page }) => {
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...project, estimate: blank } }));
+  await page.route(`${endpoint}/work-criteria`, (route) => route.fulfill({ status: 401 }));
+  await page.goto(`${projectPath}/travaux`);
+  const choice = page.getByRole("radio", { name: "Rafraîchissement" });
+  await choice.check();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Votre session a expiré.");
+  await expect(choice).toBeChecked();
+  await expect(page.getByRole("link", { name: "Se reconnecter" })).toHaveAttribute(
+    "href", `/?next=${encodeURIComponent(`${projectPath}/travaux`)}`,
+  );
+});

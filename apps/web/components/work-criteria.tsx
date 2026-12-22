@@ -28,7 +28,7 @@ const fields = [
   { key: "initial_condition", name: "État initial du bien", options: conditions },
 ] as const;
 
-type SaveState = "idle" | "pending" | "saving" | "saved" | "error";
+type SaveState = "idle" | "pending" | "saving" | "saved" | "error" | "expired";
 
 export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
   projectId: string;
@@ -42,14 +42,13 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
   const pending = useRef(new Set<keyof WorkCriteria>());
   const inFlight = useRef(false);
 
-  function choose(key: keyof WorkCriteria, value: string) {
-    // The value comes from the radio options above. The API validates it again.
+  function choose<K extends keyof WorkCriteria>(key: K, value: NonNullable<WorkCriteria[K]>) {
     const next = { ...latest.current, [key]: value };
     latest.current = next;
     pending.current.add(key);
     setValues(next);
     onDirtyChange(true);
-    if (!inFlight.current) setStatus("pending");
+    if (!inFlight.current && status !== "expired") setStatus("pending");
   }
 
   async function save() {
@@ -66,7 +65,8 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
         body: JSON.stringify(snapshot),
       });
       if (result.status === 401) {
-        window.location.replace(login);
+        for (const key of changes) pending.current.add(key);
+        setStatus("expired");
         return;
       }
       if (!result.ok) throw new Error();
@@ -82,7 +82,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
   }
 
   useAutosave(() => { void save(); }, status === "pending", values,
-    status === "pending" || status === "saving" || status === "error");
+    status === "pending" || status === "saving" || status === "error" || status === "expired");
 
   return <div className="criteria-form">
     {fields.map((field) => <fieldset className="property-options" key={field.key}>
@@ -98,6 +98,10 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange }: {
     {status === "pending" && <p role="status">Enregistrement en attente…</p>}
     {status === "saving" && <p role="status">Enregistrement…</p>}
     {status === "saved" && <p role="status">Critères enregistrés.</p>}
+    {status === "expired" && <>
+      <p role="alert">Votre session a expiré. Vos choix restent affichés mais ne sont pas enregistrés.</p>
+      <a href={login}>Se reconnecter</a>
+    </>}
     {status === "error" && <>
       <p role="alert">Enregistrement impossible. Vos choix restent affichés.</p>
       <button type="button" className="secondary" onClick={() => { void save(); }}>Réessayer</button>
