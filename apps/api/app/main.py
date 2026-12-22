@@ -1,6 +1,6 @@
 import os
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
@@ -16,6 +16,7 @@ CENT = Decimal("0.01")
 SESSION = "archi_session"
 INVITE = "archi_invite"
 PROJECT_FIELDS = "id,name,address,area_m2,property_type"
+WORK_FIELDS = "work_type,finish_level,initial_condition"
 
 
 class EstimateInput(BaseModel):
@@ -232,7 +233,7 @@ def create_project(data: ProjectCreate, token: UserToken):
 def get_project(project_id: UUID, token: UserToken):
     return project_response(supabase_request(
         "GET", "/rest/v1/projects", token,
-        params={"select": f"{PROJECT_FIELDS},estimate:estimates(status)", "id": f"eq.{project_id}"},
+        params={"select": f"{PROJECT_FIELDS},estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}"},
     ))
 
 
@@ -243,6 +244,31 @@ def update_project(project_id: UUID, data: ProjectDetails, token: UserToken):
         params={"select": PROJECT_FIELDS, "id": f"eq.{project_id}"},
         json=data.model_dump(mode="json"),
     ))
+
+
+class WorkCriteriaUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_type: Literal["refresh", "partial_renovation", "full_renovation", "heavy_restructuring"] | None = None
+    finish_level: Literal["economy", "standard", "premium"] | None = None
+    initial_condition: Literal["good", "fair", "poor"] | None = None
+
+
+@app.patch("/api/projects/{project_id}/work-criteria", dependencies=[Depends(same_origin)])
+def update_work_criteria(project_id: UUID, data: WorkCriteriaUpdate, token: UserToken):
+    changes = data.model_dump(exclude_unset=True)
+    if not changes or any(value is None for value in changes.values()):
+        raise HTTPException(422, "Choisissez une valeur pour les critères modifiés")
+    result = supabase_request(
+        "PATCH", "/rest/v1/estimates", token, prefer="return=representation",
+        params={"select": WORK_FIELDS, "project_id": f"eq.{project_id}", "status": "eq.draft"},
+        json=changes,
+    )
+    if not result.is_success:
+        raise HTTPException(503, "Enregistrement du brouillon indisponible")
+    rows = result.json()
+    if not rows:
+        raise HTTPException(404, "Brouillon introuvable")
+    return private_json(rows[0])
 
 
 @app.get("/api/rules")

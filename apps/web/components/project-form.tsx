@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { useAutosave } from "./autosave";
+import type { WorkCriteria } from "./work-criteria";
 
 export type ProjectFields = { name: string; address: string; property_type: string; area_m2: string };
 export type Project = Omit<ProjectFields, "area_m2"> & {
   id: string;
   area_m2: string | number;
-  estimate?: { status: "draft" } | null;
+  estimate?: ({ status: "draft" } & Partial<WorkCriteria>) | null;
 };
 
 const empty: ProjectFields = { name: "", address: "", property_type: "", area_m2: "" };
 const propertyTypes = ["Appartement", "Maison", "Autre"];
-type SaveState = "idle" | "pending" | "saving" | "saved" | "invalid" | "error";
+type SaveState = "idle" | "pending" | "saving" | "saved" | "invalid" | "error" | "expired";
 
 export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   project?: Project;
@@ -35,7 +37,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
     latest.current = next;
     setValues(next);
     onDirtyChange?.(true);
-    if (project && !active.current) setStatus("pending");
+    if (project && !active.current && status !== "expired") setStatus("pending");
   }
 
   async function save() {
@@ -63,7 +65,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
       const response = await send(project ? `/api/projects/${project.id}` : "/api/projects",
         project ? "PUT" : "POST", payload);
       if (response.status === 401) {
-        window.location.replace(login);
+        setStatus("expired");
         return;
       }
       if (!response.ok) {
@@ -78,6 +80,10 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
         || Number(saved.area_m2) !== Number(snapshot.area_m2)
       )) {
         const updated = await send(`/api/projects/${saved.id}`, "PUT", snapshot);
+        if (updated.status === 401) {
+          setStatus("expired");
+          return;
+        }
         if (!updated.ok) {
           setStatus(updated.status === 422 ? "invalid" : "error");
           return;
@@ -95,23 +101,8 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
     }
   }
 
-  // Serialise saves. Edits made during a request are sent after it finishes.
-  const saveRef = useRef(save);
-  useEffect(() => { saveRef.current = save; });
-  useEffect(() => {
-    if (!project || status !== "pending") return;
-    const timer = window.setTimeout(() => { void saveRef.current(); }, 450);
-    return () => window.clearTimeout(timer);
-  }, [project, status, values]);
-
-  useEffect(() => {
-    if (!project || !["pending", "saving", "error", "invalid"].includes(status)) return;
-    function protect(event: BeforeUnloadEvent) {
-      if (latest.current !== persisted.current) event.preventDefault();
-    }
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
-  }, [project, status]);
+  useAutosave(() => { void save(); }, Boolean(project && status === "pending"), values,
+    Boolean(project && latest.current !== persisted.current));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -145,6 +136,10 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
     {status === "pending" && <p role="status">Enregistrement en attente…</p>}
     {status === "saving" && <p role="status">{project ? "Enregistrement…" : "Création…"}</p>}
     {status === "saved" && <p role="status">Projet enregistré.</p>}
+    {status === "expired" && <>
+      <p role="alert">Votre session a expiré. Les informations affichées ne sont pas enregistrées.</p>
+      <a href={login}>Se reconnecter</a>
+    </>}
     {status === "invalid" && <p role="alert">Renseignez les quatre champs, avec une surface supérieure à zéro.</p>}
     {status === "error" && <p role="alert">{project
       ? "Enregistrement impossible. Les modifications restent dans le formulaire. Sélectionnez Enregistrer pour réessayer."

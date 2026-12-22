@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
 
 import { ProjectForm, type Project } from "./project-form";
+import { WorkCriteriaForm } from "./work-criteria";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false }: { projectId?: string; create?: boolean }) {
+export function Workspace({ projectId, create = false, work = false }: { projectId?: string; create?: boolean; work?: boolean }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,7 @@ export function Workspace({ projectId, create = false }: { projectId?: string; c
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
-  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}`)}`
+  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : ""}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
@@ -100,10 +101,24 @@ export function Workspace({ projectId, create = false }: { projectId?: string; c
           </ul> : <p>Aucun projet enregistré.</p>)}
       {loaded && "project" in loaded && <>
         {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
-        <h2>Informations du projet</h2>
-        <p>Les modifications valides sont enregistrées automatiquement.</p>
-        <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
-          onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} onDirtyChange={setUnsaved} />
+        {loaded.project.estimate?.status === "draft" && <nav className="draft-steps" aria-label="Étapes du brouillon">
+          {/* Document navigation preserves the unsaved-changes warning. */}
+          <a href={`/projets/${loaded.project.id}`} aria-current={!work ? "step" : undefined}>Projet</a>
+          <a href={`/projets/${loaded.project.id}/travaux`} aria-current={work ? "step" : undefined}>Travaux</a>
+        </nav>}
+        {work ? (
+          loaded.project.estimate?.status === "draft" ? <>
+            <h2>Décrire les travaux</h2>
+            <p>Les choix sont enregistrés automatiquement dans le brouillon.</p>
+            <WorkCriteriaForm key={loaded.project.id} projectId={loaded.project.id}
+              initial={loaded.project.estimate} login={login} onDirtyChange={setUnsaved} />
+          </> : <p role="alert">Aucun brouillon de travaux disponible.</p>
+        ) : <>
+          <h2>Informations du projet</h2>
+          <p>Les modifications valides sont enregistrées automatiquement.</p>
+          <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
+            onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} onDirtyChange={setUnsaved} />
+        </>}
       </>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>

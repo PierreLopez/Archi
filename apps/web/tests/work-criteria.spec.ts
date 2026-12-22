@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+
+const project = {
+  id: "11111111-1111-1111-1111-111111111111",
+  name: "Atelier fictif",
+  address: "Rue de test",
+  property_type: "Maison",
+  area_m2: "80.25",
+};
+const projectPath = `/projets/${project.id}`;
+const endpoint = `**/api/projects/${project.id}`;
+const blank = { status: "draft", work_type: null, finish_level: null, initial_condition: null };
+
+test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ page }) => {
+  let draft = { ...blank };
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...project, estimate: draft } }));
+  await page.route(`${endpoint}/work-criteria`, (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    draft = { ...draft, ...route.request().postDataJSON() };
+    return route.fulfill({ json: draft });
+  });
+  await page.goto(projectPath);
+  await page.getByRole("link", { name: "Travaux" }).click();
+  await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.getByRole("radio", { name: "Rénovation complète" }).check();
+  await page.getByRole("radio", { name: "Premium" }).check();
+  await page.getByRole("radio", { name: "Moyen" }).check();
+  await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
+  await page.getByRole("radio", { name: "Rénovation partielle" }).check();
+  await expect(page.getByRole("radio", { name: "Rénovation complète" })).not.toBeChecked();
+  await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
+  await page.screenshot({ path: test.info().outputPath("travaux.png") });
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Rénovation partielle" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Premium" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Moyen" })).toBeChecked();
+});
+
+test("l’échec de sauvegarde laisse les choix modifiables et permet de réessayer", async ({ page }) => {
+  let attempts = 0;
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...project, estimate: blank } }));
+  await page.route(`${endpoint}/work-criteria`, (route) => {
+    expect(route.request().postDataJSON()).toEqual({ work_type: "heavy_restructuring" });
+    attempts++;
+    return attempts === 1
+      ? route.fulfill({ status: 503 }) : route.fulfill({ json: { work_type: "heavy_restructuring" } });
+  });
+  await page.goto(`${projectPath}/travaux`);
+  const choice = page.getByRole("radio", { name: "Restructuration lourde" });
+  await choice.check();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Enregistrement impossible.");
+  await expect(choice).toBeChecked();
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
+  expect(attempts).toBe(2);
+});
+
+test("un choix modifié pendant une requête est sauvegardé ensuite", async ({ page }) => {
+  const calls: object[] = [];
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...project, estimate: blank } }));
+  await page.route(`${endpoint}/work-criteria`, async (route) => {
+    const payload = route.request().postDataJSON();
+    calls.push(payload);
+    if (calls.length === 1) await first;
+    await route.fulfill({ json: payload });
+  });
+  await page.goto(`${projectPath}/travaux`);
+  await page.getByRole("radio", { name: "Économique" }).check();
+  await expect.poll(() => calls.length).toBe(1);
+  await page.getByRole("radio", { name: "Standard" }).check();
+  releaseFirst();
+  await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
+  expect(calls).toEqual([{ finish_level: "economy" }, { finish_level: "standard" }]);
+});
+
+test("une session expirée ne masque pas les choix non enregistrés", async ({ page }) => {
+  await page.route(endpoint, (route) => route.fulfill({ json: { ...project, estimate: blank } }));
+  await page.route(`${endpoint}/work-criteria`, (route) => route.fulfill({ status: 401 }));
+  await page.goto(`${projectPath}/travaux`);
+  const choice = page.getByRole("radio", { name: "Rafraîchissement" });
+  await choice.check();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Votre session a expiré.");
+  await expect(choice).toBeChecked();
+  await expect(page.getByRole("link", { name: "Se reconnecter" })).toHaveAttribute(
+    "href", `/?next=${encodeURIComponent(`${projectPath}/travaux`)}`,
+  );
+});
