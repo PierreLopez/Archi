@@ -82,6 +82,14 @@ test("un échec d’enregistrement conserve la saisie et permet de réessayer", 
   await address.fill("Nouvelle adresse");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Enregistrement impossible.");
   await expect(address).toHaveValue("Nouvelle adresse");
+  let warned = false;
+  page.once("dialog", async (dialog) => {
+    warned = dialog.message().includes("modifications ne sont pas enregistrées");
+    await dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  expect(warned).toBe(true);
+  await expect(address).toHaveValue("Nouvelle adresse");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("status")).toHaveText("Projet enregistré.");
   expect(attempts).toBe(2);
