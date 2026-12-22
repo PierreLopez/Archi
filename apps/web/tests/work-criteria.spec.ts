@@ -25,14 +25,14 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
   await expect(steps.locator('[aria-current="step"]')).toContainText("Travaux");
   await expect(steps.getByText("Lots", { exact: true }).locator("..")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("button", { name: "Voir l’estimation" })).toBeDisabled();
-  await expect(steps.getByRole("link", { name: "Estimation" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Suivant · Honoraires" })).toBeDisabled();
+  await expect(steps.getByRole("link", { name: "Honoraires" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("radio", { name: "Rénovation complète" }).check();
   await page.getByRole("radio", { name: "Premium" }).check();
   await page.getByRole("radio", { name: "Moyen" }).check();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
-  await expect(steps.getByRole("link", { name: "Estimation" })).toBeVisible();
+  await expect(steps.getByRole("link", { name: "Honoraires" })).toBeVisible();
   await page.getByRole("radio", { name: "Rénovation partielle" }).check();
   await expect(page.getByRole("radio", { name: "Rénovation complète" })).not.toBeChecked();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
@@ -43,9 +43,9 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   await expect(page.getByRole("radio", { name: "Moyen" })).toBeChecked();
   await page.route(`${endpoint}/initial-estimate`, (route) =>
     route.fulfill({ status: 409, json: { detail: { code: "criteria_missing" } } }));
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
-  await expect(page).toHaveURL(/\/estimation$/);
-  await expect(page.getByRole("heading", { name: "Estimation du projet", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Suivant · Honoraires" }).click();
+  await expect(page).toHaveURL(/\/honoraires$/);
+  await expect(page.getByRole("heading", { name: "Honoraires", level: 1 })).toBeVisible();
 });
 
 test("l’échec de sauvegarde laisse les choix modifiables et permet de réessayer", async ({ page }) => {

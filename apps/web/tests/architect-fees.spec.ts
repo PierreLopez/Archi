@@ -5,7 +5,7 @@ const project = {
   address: "Rue de test", property_type: "Maison", area_m2: "80",
   estimate: { status: "draft", work_type: "full_renovation", finish_level: "standard", initial_condition: "fair" },
 };
-const path = `/projets/${project.id}/estimation`;
+const path = `/projets/${project.id}/honoraires`;
 const api = `**/api/projects/${project.id}`;
 const result = {
   price_per_m2_ht: "1200.00", budget_ht: "96000.00", vat: "19200.00", vat_rate: "0.20",
@@ -42,20 +42,23 @@ test("choix de la mission, montant et taux, puis ajustement personnalisé", asyn
   await page.getByRole("combobox", { name: "Mission", exact: true }).selectOption("full");
   await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
   await expect(page.getByText(/12\s480,00/)).toBeVisible();
-  await expect(page.getByText(/Grille · 13/)).toBeVisible();
+  await expect(page.getByText("13 %", { exact: true })).toBeVisible();
   await expect(page.getByLabel("TVA (%)")).toHaveValue("5.5");
   await page.getByText("Tarif travaux et TVA", {exact: true}).click();
-  const panel = page.locator("details.fee-details");
-  if (await panel.getAttribute("open") === null) await panel.locator("summary").click();
-  await expect(panel.getByText(/14\s976,00/)).toBeVisible();
+  await expect(page.getByText(/14\s976,00/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: test.info().outputPath("honoraires.png"), fullPage: true });
   await page.getByRole("combobox", { name: "Mode de calcul" }).selectOption("rate");
   await page.getByLabel("Taux d’honoraires (%)").fill("10");
   await page.getByRole("button", { name: "Actualiser les honoraires" }).click();
   await expect(page.getByText(/9\s600,00/)).toBeVisible();
-  await page.reload();
+  await page.getByRole("link", { name: "Voir l’estimation", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Estimation du projet" })).toBeVisible();
   await expect(page.getByText(/Taux personnalisé · 10/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Mission", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Modifier les honoraires" }).click();
+  await expect(page.getByRole("heading", { name: "Honoraires", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Taux d’honoraires (%)")).toHaveValue("10");
 });
 
 test("un forfait après changement du budget demande une décision", async ({ page }) => {
@@ -77,7 +80,7 @@ test("un forfait après changement du budget demande une décision", async ({ pa
   await expect(page.getByRole("heading", { name: "Le budget travaux a changé" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Recalculer au taux grille" })).toBeVisible();
   await page.getByRole("button", { name: "Conserver le forfait" }).click();
-  await expect(page.getByText(/Forfait · 8/)).toBeVisible();
+  await expect(page.getByText(/8\s000,00/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Le budget travaux a changé" })).toHaveCount(0);
 });
 
@@ -98,5 +101,5 @@ test("saisie directe du forfait HT", async ({ page }) => {
   await page.getByLabel("Forfait d’honoraires HT (€)").fill("7000");
   await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
   await expect(page.getByText(/7\s000,00/)).toBeVisible();
-  await expect(page.getByText(/Forfait · 7/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Mode de calcul" })).toHaveValue("manual");
 });

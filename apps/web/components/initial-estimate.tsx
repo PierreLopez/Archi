@@ -84,7 +84,9 @@ function EstimateSources({ result }: { result: Result }) {
   </details>;
 }
 
-export function InitialEstimate({ projectId, login }: { projectId: string; login: string }) {
+export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyChange }: {
+  projectId: string; login: string; view: "fees" | "summary"; onFeesReady: (ready: boolean) => void; onBusyChange: (busy: boolean) => void;
+}) {
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
@@ -97,6 +99,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
   const calculate = useCallback(async (options: Options = {}, signal?: AbortSignal) => {
     lastOptions.current = options;
     setBusy(true);
+    onBusyChange(true);
     setError(undefined);
     try {
       const response = await fetch(`/api/projects/${projectId}/initial-estimate`, {
@@ -118,6 +121,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       }
       const data: Result = await response.json();
       setResult(data);
+      onFeesReady(data.fees?.amount_ht != null && !data.fees.decision_required);
       if (!options.fee_settings && !options.fee_decision) {
         setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
         setVatChanged(false);
@@ -127,9 +131,12 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
     } catch {
       if (!signal?.aborted) setError("unavailable");
     } finally {
-      if (!signal?.aborted) setBusy(false);
+      if (!signal?.aborted) {
+        setBusy(false);
+        onBusyChange(false);
+      }
     }
-  }, [projectId]);
+  }, [projectId, onFeesReady, onBusyChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -148,14 +155,18 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
   }
 
   const fees = result?.fees;
+  const editingFees = view === "fees";
+  const projectPath = `/projets/${projectId}`;
 
   return <section className="estimate-panel" aria-labelledby="estimate-title">
-    <h1 id="estimate-title">Estimation du projet</h1>
-    <p className="flow-caption">Étape 4 sur 4 · Résultat provisoire</p>
+    <h1 id="estimate-title">{editingFees ? "Honoraires" : "Estimation du projet"}</h1>
+    <p className="flow-caption">{editingFees ? "Étape 4 sur 5 · Mission et rémunération" : "Étape 5 sur 5 · Résultat provisoire"}</p>
     {busy && <p role="status">Calcul de l’estimation…</p>}
     {!result && !busy && <p>Estimation non calculée.</p>}
     {error === "criteria_missing" && <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>}
-    {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. Saisissez un prix au m² pour ce projet.</p>}
+    {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. {editingFees
+      ? "Saisissez un prix au m² pour ce projet."
+      : <a href={`${projectPath}/honoraires`}>Renseigner le tarif travaux</a>}</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
     {(error === "fee_budget_changed" || error === "draft_changed") && <>
       <p role="alert">Le projet a changé depuis le dernier calcul. Actualisez le résultat avant de poursuivre.</p>
@@ -166,27 +177,39 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       <button className="secondary" type="button" onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
     </>}
     {result && <>
-      <div className="result-banner">
-        <dl className="result-main">
-          <dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd>
+      {editingFees ? <dl className="fee-budget">
+        <div><dt>Budget travaux HT</dt><dd>{amount(result.budget_ht)}</dd></div>
+        <div><dt>TVA</dt><dd>{pct(result.vat_rate)}</dd></div>
+      </dl> : <>
+        <div className="result-banner">
+          <dl className="result-main">
+            <dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd>
+          </dl>
+          <dl className="result-side">
+            <dt className="visually-hidden">Prix au m² HT</dt>
+            <dd className="result-unit">{amount(result.price_per_m2_ht)}/m² <small>HT</small></dd>
+            <dt>Honoraires HT</dt>
+            <dd>
+              <strong>{fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}</strong>
+              {fees && !fees.decision_required && <>
+                <small className="fee-hint">{missionNames[fees.settings.mission]}</small>
+                <small className="fee-hint">
+                  {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
+                </small>
+              </>}
+              <a className="fee-edit-link" href={`${projectPath}/honoraires`}>{fees
+                ? fees.decision_required ? "Confirmer les honoraires" : "Modifier les honoraires"
+                : "Calculer les honoraires"}</a>
+            </dd>
+          </dl>
+        </div>
+        <dl className="result-tax">
+          <div><dt>TVA travaux ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
+          <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
+          {fees?.amount_ttc != null && <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>}
         </dl>
-        <dl className="result-side">
-          <dt className="visually-hidden">Prix au m² HT</dt>
-          <dd className="result-unit">{amount(result.price_per_m2_ht)}/m² <small>HT</small></dd>
-          <dt>Honoraires HT</dt>
-          <dd>
-            <strong>{fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}</strong>
-            {fees && !fees.decision_required && <small className="fee-hint">
-              {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
-            </small>}
-          </dd>
-        </dl>
-      </div>
-      <dl className="result-tax">
-        <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
-        <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
-      </dl>
-      {fees?.decision_required && <section className="fee-decision" aria-labelledby="fee-decision-title">
+      </>}
+      {editingFees && fees?.decision_required && <section className="fee-decision" aria-labelledby="fee-decision-title">
         <h3 id="fee-decision-title">Le budget travaux a changé</h3>
         <p>Conserver le forfait de {amount(fees.settings.amount_ht ?? "0")} HT ?</p>
         <div>
@@ -198,22 +221,19 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
           }); }}>Recalculer au taux grille</button>
         </div>
       </section>}
-      <details className="estimate-sources fee-details" open={fees === undefined ? true : undefined}>
-        <summary>{fees ? "Honoraires" : "Calculer les honoraires"}</summary>
-        {fees?.amount_ttc != null && fees.vat != null && <>
-          <p className="fee-hint">{missionNames[fees.settings.mission]}</p>
-          <dl className="fee-breakdown">
-            <div><dt>Taux grille</dt><dd>{pct(fees.proposed_rate)}</dd></div>
-            <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
-            <div><dt>Total TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
-          </dl>
-        </>}
-        {!fees?.decision_required && <ArchitectFeesForm key={JSON.stringify(fees?.settings ?? null)}
-          fees={fees} busy={busy} onSave={(fee_settings) => { void calculate({ fee_settings }); }} />}
-      </details>
+      {editingFees && !fees?.decision_required && <section className="fee-selection" aria-label="Calcul des honoraires">
+        {fees?.amount_ht != null && fees.amount_ttc != null && fees.vat != null && <dl className="fee-breakdown">
+          <div><dt>Honoraires HT</dt><dd>{amount(fees.amount_ht)}</dd></div>
+          <div><dt>Taux appliqué</dt><dd>{fees.effective_rate === null ? "—" : pct(fees.effective_rate)}</dd></div>
+          <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
+          <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
+        </dl>}
+        <ArchitectFeesForm key={JSON.stringify(fees?.settings ?? null)}
+          fees={fees} busy={busy} onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
+      </section>}
       <EstimateSources result={result} />
     </>}
-    {(result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
+    {editingFees && (result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
       open={error === "tariff_missing" ? true : undefined}>
       <summary>Tarif travaux et TVA</summary>
       <form className="estimate-options" method="post" onSubmit={submit}>
@@ -226,5 +246,10 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       <button type="submit" disabled={busy}>Actualiser l’estimation</button>
       </form>
     </details>}
+    {editingFees && result && <div className="flow-actions">
+      {busy ? <button type="button" disabled>Voir l’estimation <span aria-hidden="true">→</span></button>
+        : <a className="action" href={`${projectPath}/estimation`}>{fees?.amount_ht != null
+          ? "Voir l’estimation" : "Voir l’estimation provisoire"} <span aria-hidden="true">→</span></a>}
+    </div>}
   </section>;
 }

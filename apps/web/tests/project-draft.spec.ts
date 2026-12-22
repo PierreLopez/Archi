@@ -128,7 +128,7 @@ test("une réponse de création perdue ne duplique pas le projet et préserve la
   await page.getByLabel("Nom du projet").fill("Atelier corrigé");
   await page.getByRole("button", { name: "Suivant" }).click();
   await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
-  await expect(page.getByText(/Étape 2 sur 4 · Atelier corrigé/)).toBeVisible();
+  await expect(page.getByText(/Étape 2 sur 5 · Atelier corrigé/)).toBeVisible();
   expect(attempts).toBe(2);
   expect(corrected).toBe(true);
 });

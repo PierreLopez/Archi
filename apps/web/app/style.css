@@ -171,3 +171,15 @@ a { color: inherit; }
   .result-banner { grid-template-columns: minmax(0, 1fr); }
   .result-side { border-left: 0; border-top: 1px solid var(--color-border); padding: var(--space-3) 0 0; }
 }
+
+.estimate-steps ol { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.estimate-steps ol::before { left: 10%; right: 10%; }
+.fee-budget { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8); padding: var(--space-4); margin: 0 0 var(--space-6); background: var(--color-selection); border-radius: var(--radius-panel); }
+.fee-budget dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.fee-budget dd { margin: 0; font-size: 1.3rem; font-weight: 750; overflow-wrap: anywhere; }
+.fee-selection { margin-block: var(--space-6); }
+.fee-selection .fee-breakdown { padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
+.fee-edit-link { display: inline-block; font-size: var(--font-size-sm); margin-top: var(--space-1); }
+@media (max-width: 24rem) {
+  .estimate-steps li { font-size: 0.7rem; }
+}

@@ -111,8 +111,8 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
     </>}
     <div className="flow-actions">
       <button type="button" disabled={!fields.every(({ key }) => values[key]) || !["idle", "saved"].includes(status)}
-        onClick={() => window.location.assign(`/projets/${projectId}/estimation`)}>
-        Voir l’estimation <span aria-hidden="true">→</span>
+        onClick={() => window.location.assign(`/projets/${projectId}/honoraires`)}>
+        Suivant · Honoraires <span aria-hidden="true">→</span>
       </button>
     </div>
   </div>;
