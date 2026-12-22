@@ -103,9 +103,7 @@ export function Workspace({ projectId, create = false, work = false }: { project
         {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
         {loaded.project.estimate?.status === "draft" && <nav className="draft-steps" aria-label="Étapes du brouillon">
           {/* Document navigation preserves the unsaved-changes warning. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href={`/projets/${loaded.project.id}`} aria-current={!work ? "step" : undefined}>Projet</a>
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href={`/projets/${loaded.project.id}/travaux`} aria-current={work ? "step" : undefined}>Travaux</a>
         </nav>}
         {work ? (
