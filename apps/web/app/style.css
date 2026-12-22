@@ -87,10 +87,7 @@ a { color: inherit; }
 .fee-hint { display: block; font-weight: 400; color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .fee-options { margin-top: var(--space-3); }
 .fee-options fieldset { display: grid; gap: var(--space-4); min-width: 0; border: 0; margin: 0; padding: 0; }
-.fee-options select {
-  width: 100%; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-control); padding: 0.65rem; font: inherit;
-}
+
 .fee-breakdown { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0; }
 .fee-breakdown dd { margin: 0; font-weight: 650; }
 .fee-breakdown dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
@@ -174,8 +171,38 @@ a { color: inherit; }
 }
 
 .result-mission { display: block; margin-top: var(--space-2); min-width: 0; }
-.result-mission select {
-  width: 100%; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-control); padding: 0.45rem 0.55rem; font: inherit; font-size: var(--font-size-sm);
+.archi-select {
+  width: 100%; min-width: 0; min-height: 2.75rem; box-sizing: border-box;
+  color: var(--color-text); background: var(--color-surface);
+  border: 1px solid var(--color-control-border); border-radius: var(--radius-control);
+  padding: 0.6rem 0.7rem; font: inherit; font-weight: 500; cursor: pointer;
+}
+.archi-select:disabled { opacity: 0.75; cursor: not-allowed; }
+.result-mission .archi-select { font-size: var(--font-size-sm); }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .archi-select, .archi-select::picker(select) { appearance: base-select; }
+  .archi-select::picker(select) {
+    max-inline-size: calc(100dvw - 2rem);
+    padding: var(--space-1); margin-block: var(--space-1);
+    color: var(--color-text); background: var(--color-surface);
+    border: 1px solid var(--color-control-border); border-radius: var(--radius-control);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--color-text) 15%, transparent);
+  }
+  .archi-select::picker-icon {
+    content: ""; flex: 0 0 auto; align-self: center; width: 0.45rem; height: 0.45rem;
+    margin-inline-start: auto; margin-inline-end: var(--space-1); color: var(--color-accent);
+    border-inline-end: 1.5px solid; border-block-end: 1.5px solid; transform: rotate(45deg);
+  }
+  .archi-select:open::picker-icon { transform: rotate(225deg); }
+  .archi-select option {
+    min-block-size: 2.5rem; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control); white-space: normal; font-size: var(--font-size-sm);
+  }
+  .archi-select option:disabled { display: none; }
+  .archi-select option:checked { background: var(--color-selection); font-weight: 650; }
+  .archi-select option:hover, .archi-select option:focus-visible {
+    background: var(--color-selection); outline: 1px solid var(--color-focus); outline-offset: -1px;
+  }
+  .archi-select option::checkmark { order: 1; margin-inline-start: auto; color: var(--color-accent); }
 }
 .fee-form-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

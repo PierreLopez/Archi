@@ -152,3 +152,29 @@ test("une relance ne renvoie pas un ancien taux après une nouvelle saisie", asy
   await page.getByRole("button", { name: "Enregistrer les honoraires" }).click();
   await expect(page.getByText(/10\s560,00/)).toBeVisible();
 });
+
+test("le menu d’honoraires utilise la charte et reste utilisable au clavier", async ({ page }) => {
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => route.fulfill({ json: { ...result, fees } }));
+  await page.goto(path);
+  const mission = page.getByRole("combobox", { name: "Mission", exact: true });
+  await expect(mission).toHaveValue("full");
+  await mission.focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => mission.evaluate((select) => select.matches(":open"))).toBe(true);
+  await expect.poll(() => mission.evaluate((select) => getComputedStyle(select, "::picker(select)").backgroundColor))
+    .toBe("rgb(255, 252, 246)");
+  await page.keyboard.press("Escape");
+  await expect(mission).toHaveValue("full");
+
+  await page.getByText("Ajuster les honoraires", {exact: true}).click();
+  const mode = page.getByRole("combobox", { name: "Mode de calcul" });
+  await mode.focus();
+  await page.keyboard.press("Space");
+  await expect.poll(() => mode.evaluate((select) => select.matches(":open"))).toBe(true);
+  await page.screenshot({path: test.info().outputPath("menu-ouvert.png")});
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(mode).toHaveValue("rate");
+  await expect(page.getByLabel("Taux d’honoraires (%)")).toBeVisible();
+});

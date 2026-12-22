@@ -46,7 +46,7 @@ export function ArchitectFeesForm({ fees, busy, onSave, onDirty, onCancel }: {
     <fieldset disabled={busy}>
       <fieldset disabled={busy}>
       <label>Mode de calcul
-          <select value={mode} onChange={(e) => { setMode(e.target.value as FeeMode); onDirty(); }}>
+          <select className="archi-select" value={mode} onChange={(e) => { setMode(e.target.value as FeeMode); onDirty(); }}>
             {Object.entries(feeModeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </select>
         </label>

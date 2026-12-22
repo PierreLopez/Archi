@@ -207,7 +207,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
             </small>}
             {!fees?.decision_required && <label className="result-mission">
               <span className="visually-hidden">Mission</span>
-              <select value={(busy && lastOptions.current.fee_settings?.mission) || fees?.settings.mission || ""}
+              <select className="archi-select" value={(busy && lastOptions.current.fee_settings?.mission) || fees?.settings.mission || ""}
                 disabled={busy || feeDirty} onChange={(event) => {
                   const mission = event.target.value as FeeSettings["mission"];
                   if (mission) void calculate({ fee_settings: { ...(fees?.settings ?? { mode: "grid" }), mission } });
