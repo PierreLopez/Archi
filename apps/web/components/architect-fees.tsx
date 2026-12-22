@@ -44,27 +44,29 @@ export function ArchitectFeesForm({ fees, busy, onSave, onDirty }: {
   }
 
   return <form className="estimate-options fee-options" method="post" onSubmit={submit}>
-    <label>Mission
-      <select value={mission} onChange={(e) => { setMission(e.target.value as Mission | ""); onDirty(); }} required>
-        <option value="">Choisir une mission</option>
-        {Object.entries(missionNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select>
-    </label>
-    {mission && <>
-      <label>Mode de calcul
-        <select value={mode} onChange={(e) => { setMode(e.target.value as FeeMode); onDirty(); }}>
-          {Object.entries(feeModeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+    <fieldset disabled={busy}>
+      <label>Mission
+        <select value={mission} onChange={(e) => { setMission(e.target.value as Mission | ""); onDirty(); }} required>
+          <option value="">Choisir une mission</option>
+          {Object.entries(missionNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>
-      {mode === "rate" && <label>Taux d’honoraires (%)
-        <input type="number" min="0" max="100" step="0.0001" inputMode="decimal" required
-          value={rate} onChange={(e) => { setRate(e.target.value); onDirty(); }} />
-      </label>}
-      {mode === "manual" && <label>Forfait d’honoraires HT (€)
-        <input type="number" min="0" step="0.01" inputMode="decimal" required
-          value={amount} onChange={(e) => { setAmount(e.target.value); onDirty(); }} />
-      </label>}
-    </>}
-    <button disabled={busy || !mission} type="submit">{fees ? "Actualiser les honoraires" : "Calculer les honoraires"}</button>
+      {mission && <>
+        <label>Mode de calcul
+          <select value={mode} onChange={(e) => { setMode(e.target.value as FeeMode); onDirty(); }}>
+            {Object.entries(feeModeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+        </label>
+        {mode === "rate" && <label>Taux d’honoraires (%)
+          <input type="number" min="0" max="100" step="0.0001" inputMode="decimal" required
+            value={rate} onChange={(e) => { setRate(e.target.value); onDirty(); }} />
+        </label>}
+        {mode === "manual" && <label>Forfait d’honoraires HT (€)
+          <input type="number" min="0" step="0.01" inputMode="decimal" required
+            value={amount} onChange={(e) => { setAmount(e.target.value); onDirty(); }} />
+        </label>}
+      </>}
+      <button disabled={busy || !mission} type="submit">{fees ? "Actualiser les honoraires" : "Calculer les honoraires"}</button>
+    </fieldset>
   </form>;
 }

@@ -251,12 +251,12 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
       open={error === "tariff_missing" ? true : undefined}>
       <summary>Tarif travaux et TVA</summary>
       <form className="estimate-options" method="post" onSubmit={submit}>
-      <label className="inline-choice"><input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); setWorkDirty(true); }} />
+      <label className="inline-choice"><input type="checkbox" disabled={busy} checked={manual} onChange={(e) => { setManual(e.target.checked); setWorkDirty(true); }} />
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
-        value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); }} required /></label>}
+        disabled={busy} value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); }} required /></label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
-        value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); }} placeholder="Taux par défaut" /></label>
+        disabled={busy} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); }} placeholder="Taux par défaut" /></label>
       <button type="submit" disabled={busy}>Actualiser l’estimation</button>
       </form>
     </details>}
