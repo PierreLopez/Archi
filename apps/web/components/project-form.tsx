@@ -13,10 +13,11 @@ const empty: ProjectFields = { name: "", address: "", property_type: "", area_m2
 const propertyTypes = ["Appartement", "Maison", "Autre"];
 type SaveState = "idle" | "pending" | "saving" | "saved" | "invalid" | "error";
 
-export function ProjectForm({ project, login, onSaved }: {
+export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   project?: Project;
   login: string;
   onSaved: (project: Project) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const initial = project ? {
     name: project.name, address: project.address, property_type: project.property_type, area_m2: String(project.area_m2),
@@ -33,6 +34,7 @@ export function ProjectForm({ project, login, onSaved }: {
     const next = { ...latest.current, [field]: value };
     latest.current = next;
     setValues(next);
+    onDirtyChange?.(true);
     if (project && !active.current) setStatus("pending");
   }
 
@@ -83,6 +85,7 @@ export function ProjectForm({ project, login, onSaved }: {
         saved = await updated.json();
       }
       persisted.current = snapshot;
+      onDirtyChange?.(latest.current !== snapshot);
       onSaved(saved);
       setStatus(latest.current === snapshot ? "saved" : "pending");
     } catch {

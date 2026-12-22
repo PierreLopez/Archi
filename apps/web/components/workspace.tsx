@@ -13,6 +13,7 @@ export function Workspace({ projectId, create = false }: { projectId?: string; c
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
   const [busy, setBusy] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
@@ -53,6 +54,7 @@ export function Workspace({ projectId, create = false }: { projectId?: string; c
   }, [endpoint, login, projectId, revision]);
 
   async function signOut() {
+    if (unsaved && !window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) return;
     setBusy(true);
     try {
       const result = await fetch("/api/auth/sign-out", { method: "POST" });
@@ -101,7 +103,7 @@ export function Workspace({ projectId, create = false }: { projectId?: string; c
         <h2>Informations du projet</h2>
         <p>Les modifications valides sont enregistrées automatiquement.</p>
         <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
-          onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} />
+          onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} onDirtyChange={setUnsaved} />
       </>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>
