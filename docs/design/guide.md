@@ -43,3 +43,5 @@ Les valeurs de [tokens.css](tokens.css) sont une interprétation initiale des ma
 ## Vérification
 
 Pour un nouvel écran ou un parcours modifié, comparer les captures ordinateur et mobile aux références pertinentes. Vérifier la navigation clavier, le focus, les contrastes, les montants longs et les erreurs. Documenter les écarts et les captures dans la PR. Les tests fonctionnels restent requis.
+
+Les bordures nécessaires à l’identification des champs et contrôles utilisent `--color-control-border`. Maintenir un contraste d’au moins 3:1 avec les couleurs adjacentes pour les limites nécessaires à leur identification.
