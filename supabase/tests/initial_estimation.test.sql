@@ -20,7 +20,7 @@ insert into public.projects (id, name, address, area_m2, property_type)
 update public.estimates set work_type = 'full_renovation', finish_level = 'standard', initial_condition = 'fair';
 select throws_ok(
   $$ insert into public.estimate_versions(project_id,inputs,result)
-     values ('10000000-0000-0000-0000-000000000001', '{}', '{}', null) $$,
+     values ('10000000-0000-0000-0000-000000000001', '{}', '{}') $$,
   '42501', null, 'Client cannot insert an official result'
 );
 select throws_ok(
