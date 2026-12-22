@@ -86,3 +86,37 @@ test("un échec d’enregistrement conserve la saisie et permet de réessayer", 
   await expect(page.getByRole("status")).toHaveText("Projet enregistré.");
   expect(attempts).toBe(2);
 });
+
+test("une réponse de création perdue ne duplique pas le projet et préserve la correction", async ({ page }) => {
+  let stored: typeof project | undefined;
+  let attempts = 0;
+  let corrected = false;
+  await page.route("**/api/projects", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    attempts++;
+    const payload = route.request().postDataJSON();
+    if (!stored) {
+      stored = { ...project, ...payload };
+      await route.abort();
+      return;
+    }
+    expect(payload.id).toBe(stored.id);
+    await route.fulfill({ status: 200, json: stored });
+  });
+  await page.route("**/api/projects/*", async (route) => {
+    if (route.request().method() === "PUT") {
+      stored = { ...stored!, ...route.request().postDataJSON() };
+      corrected = true;
+    }
+    await route.fulfill({ json: stored });
+  });
+  await page.goto("/projets/nouveau");
+  await fillNewProject(page);
+  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Création impossible.");
+  await page.getByLabel("Nom du projet").fill("Atelier corrigé");
+  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await expect(page.getByRole("heading", { name: "Atelier corrigé" })).toBeVisible();
+  expect(attempts).toBe(2);
+  expect(corrected).toBe(true);
+});

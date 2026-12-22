@@ -52,11 +52,14 @@ export function ProjectForm({ project, login, onSaved }: {
     try {
       if (!project && !requestId.current) requestId.current = crypto.randomUUID();
       const payload = project ? snapshot : { ...snapshot, id: requestId.current };
-      const response = await fetch(project ? `/api/projects/${project.id}` : "/api/projects", {
-        method: project ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const send = (url: string, method: "PUT" | "POST", body: ProjectFields) =>
+        fetch(url, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const response = await send(project ? `/api/projects/${project.id}` : "/api/projects",
+        project ? "PUT" : "POST", payload);
       if (response.status === 401) {
         window.location.replace(login);
         return;
@@ -65,7 +68,20 @@ export function ProjectForm({ project, login, onSaved }: {
         setStatus(response.status === 422 ? "invalid" : "error");
         return;
       }
-      const saved: Project = await response.json();
+      let saved: Project = await response.json();
+      // A retry can recover a project already committed before the previous response was lost.
+      if (!project && response.status === 200 && (
+        saved.name !== snapshot.name.trim() || saved.address !== snapshot.address.trim()
+        || saved.property_type !== snapshot.property_type.trim()
+        || Number(saved.area_m2) !== Number(snapshot.area_m2)
+      )) {
+        const updated = await send(`/api/projects/${saved.id}`, "PUT", snapshot);
+        if (!updated.ok) {
+          setStatus(updated.status === 422 ? "invalid" : "error");
+          return;
+        }
+        saved = await updated.json();
+      }
       persisted.current = snapshot;
       onSaved(saved);
       setStatus(latest.current === snapshot ? "saved" : "pending");
