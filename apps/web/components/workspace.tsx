@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
 
-type Project = { id: string; name: string; address: string; area_m2: string | number; property_type: string };
+import { ProjectForm, type Project } from "./project-form";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId }: { projectId?: string }) {
+export function Workspace({ projectId, create = false }: { projectId?: string; create?: boolean }) {
+  const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
-  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}`)}` : "/";
+  const login = projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}`)}`
+    : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -55,37 +58,10 @@ export function Workspace({ projectId }: { projectId?: string }) {
       const result = await fetch("/api/auth/sign-out", { method: "POST" });
       if (!result.ok) throw new Error();
       announceSessionChange();
-      window.location.replace("/");
+      setLoaded(undefined);
+      router.replace("/");
     } catch {
       setNotice({ text: "Déconnexion impossible. Réessayez.", error: true });
-      setBusy(false);
-    }
-  }
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      const response = await fetch(endpoint, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))),
-      });
-      if (response.status === 401) {
-        window.location.replace(login);
-        return;
-      }
-      if (!response.ok) {
-        setNotice({ text: response.status === 422 ? "Vérifiez les informations du projet."
-          : "Enregistrement impossible. Réessayez.", error: true });
-        return;
-      }
-      setLoaded({ project: await response.json() });
-      setNotice({ text: "Projet enregistré.", error: false });
-    } catch {
-      setNotice({ text: "Enregistrement impossible. Réessayez.", error: true });
-    } finally {
       setBusy(false);
     }
   }
@@ -93,31 +69,40 @@ export function Workspace({ projectId }: { projectId?: string }) {
   return <div className="workspace">
     <aside className="sidebar">
       <span className="brand">Archi</span>
-      <nav aria-label="Navigation principale"><Link href="/projets" aria-current={projectId ? undefined : "page"}>Projets</Link></nav>
+      <nav aria-label="Navigation principale">
+        {/* A document navigation lets the browser warn if autosave hasn't finished. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/projets" aria-current={projectId || create ? undefined : "page"}>Projets</a>
+      </nav>
       <button className="secondary" disabled={busy} onClick={signOut}>Se déconnecter</button>
     </aside>
     <main className="work-content">
-      <h1>{loaded && "project" in loaded ? loaded.project.name : projectId ? "Projet" : "Projets"}</h1>
+      <h1>{create ? "Nouveau projet" : loaded && "project" in loaded ? loaded.project.name : projectId ? "Projet" : "Projets"}</h1>
+      {!projectId && !create && loaded && "projects" in loaded &&
+        <Link className="action" href="/projets/nouveau">Nouveau projet</Link>}
       {!loaded && <p role="status">Chargement…</p>}
       {loaded && "error" in loaded && <>
         <p role="alert">{loaded.error}</p>
         <button className="secondary" onClick={() => { setLoaded(undefined); retry(revision + 1); }}>Réessayer</button>
       </>}
-      {loaded && "projects" in loaded && (loaded.projects.length ? <ul className="project-list">
-        {loaded.projects.map((project) => <li key={project.id}>
-          <Link href={`/projets/${project.id}`}><strong>{project.name}</strong>
-            <span>{project.address} · {number.format(Number(project.area_m2))} m²</span>
-          </Link>
-        </li>)}
-      </ul> : <p>Aucun projet enregistré.</p>)}
-      {loaded && "project" in loaded && <form className="project-form" method="post" onSubmit={save}>
-        <label>Nom du projet<input name="name" defaultValue={loaded.project.name} maxLength={200} required /></label>
-        <label>Adresse<input name="address" defaultValue={loaded.project.address} maxLength={500} required /></label>
-        <label>Type de bien<input name="property_type" defaultValue={loaded.project.property_type} maxLength={100} required /></label>
-        <label>Surface (m²)<input name="area_m2" type="number" step="0.01" min="0.01" max="99999999.99"
-          defaultValue={loaded.project.area_m2} required /></label>
-        <button disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
-      </form>}
+      {loaded && "projects" in loaded && (create
+        ? <><p>Renseignez les informations du projet pour créer son brouillon d’estimation.</p>
+            <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}`)} />
+          </>
+        : loaded.projects.length ? <ul className="project-list">
+            {loaded.projects.map((project) => <li key={project.id}>
+              <Link href={`/projets/${project.id}`}><strong>{project.name}</strong>
+                <span>{project.address} · {number.format(Number(project.area_m2))} m²</span>
+              </Link>
+            </li>)}
+          </ul> : <p>Aucun projet enregistré.</p>)}
+      {loaded && "project" in loaded && <>
+        {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
+        <h2>Informations du projet</h2>
+        <p>Les modifications valides sont enregistrées automatiquement.</p>
+        <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
+          onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} />
+      </>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>
   </div>;
