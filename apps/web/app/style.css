@@ -61,7 +61,7 @@ a { color: inherit; }
 .criteria-form p { margin: 0; }
 
 .estimate-panel { max-width: 46rem; }
-.estimate-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--space-4); }
+.estimate-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--space-4); }
 .estimate-totals div { padding: var(--space-4); border: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius-panel); min-width: 0; }
 .estimate-totals dt { color: var(--color-text-muted); }
 .estimate-totals dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
