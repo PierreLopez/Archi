@@ -98,6 +98,7 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
   const lastOptions = useRef<Options>({});
   const [workDirty, setWorkDirty] = useState(false);
   const [feeDirty, setFeeDirty] = useState(false);
+  const [feeFormRevision, setFeeFormRevision] = useState(0);
   const dirty = view === "fees" && (workDirty || feeDirty || (busy && Object.keys(lastOptions.current).length > 0));
 
   useEffect(() => {
@@ -160,6 +161,7 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (feeDirty) return;
     const options: Options = {
       vat_rate: !vatChanged || vat === "" ? undefined : (Number(vat) / 100).toFixed(6),
       manual_price: manual && price !== "" ? price : undefined,
@@ -242,8 +244,10 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
           <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
           <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
         </dl>}
-        <ArchitectFeesForm key={JSON.stringify(fees?.settings ?? null)}
-          fees={fees} busy={busy} onDirty={() => setFeeDirty(true)} onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
+        <ArchitectFeesForm key={`${feeFormRevision}:${JSON.stringify(fees?.settings ?? null)}`}
+          fees={fees} busy={busy} onDirty={() => setFeeDirty(true)}
+          onCancel={feeDirty ? () => { setFeeDirty(false); setFeeFormRevision((value) => value + 1); } : undefined}
+          onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
       </section>}
       <EstimateSources result={result} />
     </>}
@@ -257,7 +261,8 @@ export function InitialEstimate({ projectId, login, view, onFeesReady, onBusyCha
         disabled={busy} value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); }} required /></label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
         disabled={busy} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); }} placeholder="Taux par défaut" /></label>
-      <button type="submit" disabled={busy}>Actualiser l’estimation</button>
+      {feeDirty && <p className="fee-hint">Enregistrez ou annulez les modifications d’honoraires avant de changer le budget.</p>}
+      <button type="submit" disabled={busy || feeDirty}>Actualiser l’estimation</button>
       </form>
     </details>}
     {editingFees && result && <div className="flow-actions">

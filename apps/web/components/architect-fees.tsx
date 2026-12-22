@@ -22,8 +22,8 @@ export const missionNames = {
 };
 export const feeModeNames = { grid: "Grille", rate: "Taux personnalisé", manual: "Forfait" };
 
-export function ArchitectFeesForm({ fees, busy, onSave, onDirty }: {
-  fees?: Fees; busy: boolean; onSave: (settings: FeeSettings) => void; onDirty: () => void;
+export function ArchitectFeesForm({ fees, busy, onSave, onDirty, onCancel }: {
+  fees?: Fees; busy: boolean; onSave: (settings: FeeSettings) => void; onDirty: () => void; onCancel?: () => void;
 }) {
   const [mission, setMission] = useState<Mission | "">(fees?.settings.mission ?? "");
   const [mode, setMode] = useState<FeeMode>(fees?.settings.mode ?? "grid");
@@ -66,7 +66,10 @@ export function ArchitectFeesForm({ fees, busy, onSave, onDirty }: {
             value={amount} onChange={(e) => { setAmount(e.target.value); onDirty(); }} />
         </label>}
       </>}
-      <button disabled={busy || !mission} type="submit">{fees ? "Actualiser les honoraires" : "Calculer les honoraires"}</button>
+      <div className="fee-form-actions">
+        <button disabled={busy || !mission} type="submit">{fees ? "Actualiser les honoraires" : "Calculer les honoraires"}</button>
+        {onCancel && <button className="secondary" disabled={busy} type="button" onClick={onCancel}>Annuler</button>}
+      </div>
     </fieldset>
   </form>;
 }

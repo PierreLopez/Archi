@@ -124,4 +124,9 @@ test("une tentative de sortie ne perd pas le taux en cours de saisie", async ({ 
   expect(warned).toBe(true);
   await expect(rate).toHaveValue("12");
   await expect(page).toHaveURL(/\/honoraires$/);
+  await page.getByText("Tarif travaux et TVA", {exact: true}).click();
+  await expect(page.getByRole("button", {name: "Actualiser l’estimation"})).toBeDisabled();
+  await expect(rate).toHaveValue("12");
+  await page.getByRole("button", {name: "Annuler", exact: true}).click();
+  await expect(page.getByRole("button", {name: "Actualiser l’estimation"})).toBeEnabled();
 });
