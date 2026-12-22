@@ -103,6 +103,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
   const lastOptions = useRef<Options>({});
   const [feeDirty, setFeeDirty] = useState(false);
   const [workDirty, setWorkDirty] = useState(false);
+  const [changedSinceRequest, setChangedSinceRequest] = useState(false);
   const [adjustRevision, setAdjustRevision] = useState(0);
   const dirty = feeDirty || workDirty || (busy && Object.keys(lastOptions.current).length > 0);
 
@@ -116,6 +117,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
 
   const calculate = useCallback(async (options: Options = {}, signal?: AbortSignal) => {
     lastOptions.current = options;
+    setChangedSinceRequest(false);
     setBusy(true);
     setError(undefined);
     try {
@@ -186,7 +188,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
     </>}
     {error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed", "draft_changed"].includes(error) && <>
       <p role="alert">Le calcul ou son enregistrement a échoué. Les données saisies restent disponibles.</p>
-      <button className="secondary" type="button" disabled={busy || (feeDirty && !lastOptions.current.fee_settings)}
+      <button className="secondary" type="button" disabled={busy || changedSinceRequest || (feeDirty && !lastOptions.current.fee_settings)}
         onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
     </>}
     {result && <>
@@ -241,8 +243,8 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
           <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
         </dl>}
         <ArchitectFeesForm key={`${adjustRevision}:${JSON.stringify(fees.settings)}`}
-          fees={fees} busy={busy} onDirty={() => setFeeDirty(true)}
-          onCancel={feeDirty ? () => { setFeeDirty(false); setAdjustRevision((value) => value + 1); } : undefined}
+          fees={fees} busy={busy} onDirty={() => { setFeeDirty(true); setChangedSinceRequest(true); }}
+          onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
           onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
       </details>}
       <EstimateSources result={result} />
@@ -251,12 +253,12 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
       open={error === "tariff_missing" ? true : undefined}>
       <summary>Tarif travaux et TVA</summary>
       <form className="estimate-options" method="post" onSubmit={submit}>
-      <label className="inline-choice"><input type="checkbox" disabled={busy} checked={manual} onChange={(e) => { setManual(e.target.checked); setWorkDirty(true); }} />
+      <label className="inline-choice"><input type="checkbox" disabled={busy} checked={manual} onChange={(e) => { setManual(e.target.checked); setWorkDirty(true); setChangedSinceRequest(true); }} />
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
-        disabled={busy} value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); }} required /></label>}
+        disabled={busy} value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); setChangedSinceRequest(true); }} required /></label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
-        disabled={busy} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); }} placeholder="Taux par défaut" /></label>
+        disabled={busy} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); setChangedSinceRequest(true); }} placeholder="Taux par défaut" /></label>
       {feeDirty && <p className="fee-hint">Enregistrez ou annulez les modifications d’honoraires avant de changer le budget.</p>}
       <button type="submit" disabled={busy || feeDirty}>Actualiser l’estimation</button>
       </form>

@@ -124,3 +124,31 @@ test("une modification en cours reste disponible et protège le budget", async (
   await page.getByRole("button", {name: "Annuler", exact: true}).click();
   await expect(page.getByRole("button", {name: "Actualiser l’estimation"})).toBeEnabled();
 });
+
+test("une relance ne renvoie pas un ancien taux après une nouvelle saisie", async ({ page }) => {
+  let failed = false;
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, (route) => {
+    const data = route.request().postDataJSON().fee_settings;
+    if (!data) return route.fulfill({ json: { ...result, fees } });
+    if (!failed) {
+      failed = true;
+      return route.fulfill({ status: 503 });
+    }
+    expect(data.rate).toBe("0.110000");
+    return route.fulfill({ json: { ...result, fees: {
+      ...fees, settings: data, amount_ht: "10560.00", effective_rate: "0.11",
+    } } });
+  });
+  await page.goto(path);
+  await page.getByText("Ajuster les honoraires", {exact: true}).click();
+  await page.getByRole("combobox", { name: "Mode de calcul" }).selectOption("rate");
+  const rate = page.getByLabel("Taux d’honoraires (%)");
+  await rate.fill("10");
+  await page.getByRole("button", { name: "Enregistrer les honoraires" }).click();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeEnabled();
+  await rate.fill("11");
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeDisabled();
+  await page.getByRole("button", { name: "Enregistrer les honoraires" }).click();
+  await expect(page.getByText(/10\s560,00/)).toBeVisible();
+});
