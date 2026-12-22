@@ -77,12 +77,13 @@ export function ReferenceForm({ login, onDirtyChange }: { login: string; onDirty
 
   return <>
     <h1>Nouveau chantier de référence</h1>
-    <form className="reference-form" onSubmit={submit} onChange={() => setDirty(true)}
+    {!catalog && !catalogError && <p role="status">Chargement…</p>}
+    <form className="reference-form" method="post" onSubmit={submit} onChange={() => setDirty(true)}
       onInvalid={event => {
         const details = (event.target as HTMLElement).closest("details");
         if (details) details.open = true;
       }}>
-      <fieldset className="reference-fieldset" disabled={busy}>
+      <fieldset className="reference-fieldset" disabled={busy || (!catalog && !catalogError)}>
         <label>Nom du chantier<input required name="name" maxLength={160} /></label>
         <div className="reference-fields">
           <label>Surface (m²)<input name="area_m2" type="number" step="0.01" min="0.01" max="99999999.99" inputMode="decimal" /></label>

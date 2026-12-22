@@ -298,10 +298,13 @@ a { color: inherit; }
 .reference-lot { border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-3); margin-bottom: var(--space-3); }
 .reference-lot .reference-fields { margin: var(--space-2) 0; }
 .reference-import { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin: var(--space-4) 0; }
-.reference-import label { flex: 1 1 18rem; min-width: 0; }
+.reference-import .reference-file-picker { display: grid; justify-items: start; gap: var(--space-2); cursor: pointer; }
+.reference-file-picker:focus-within .reference-secondary { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.reference-file-picker:hover .reference-secondary { background: var(--color-selection); }
+.reference-file-name { min-width: 0; overflow-wrap: anywhere; padding-bottom: var(--space-2); }
 .reference-import-errors { padding-inline-start: var(--space-4); overflow-wrap: anywhere; }
 .reference-import-errors li + li { margin-top: var(--space-2); }
-.reference-totals { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); margin: var(--space-4) 0; }
+.reference-totals { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: var(--space-4) 0; }
 .reference-totals dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .reference-totals dd { margin: 0; font-weight: 700; color: var(--color-accent); }
 .reference-table-scroll { overflow-x: auto; margin: var(--space-3) 0; }
@@ -318,9 +321,8 @@ a { color: inherit; }
 .reference-dialog::backdrop { background: rgb(42 28 24 / 40%); }
 .comparable-link { text-underline-offset: 0.15em; }
 @media (max-width: 700px) {
-  .workspace-nav { flex-direction: row; flex-wrap: wrap; }
-}
-@media (max-width: 700px) {
+  .reference-table { min-width: 0; table-layout: fixed; font-size: var(--font-size-sm); }
+  .reference-table th, .reference-table td { overflow-wrap: anywhere; padding-inline: var(--space-1); }
   .sidebar .brand { margin-right: auto; }
-  .workspace-nav { order: 2; width: 100%; }
+  .workspace-nav { flex-direction: row; flex-wrap: wrap; order: 2; width: 100%; }
 }

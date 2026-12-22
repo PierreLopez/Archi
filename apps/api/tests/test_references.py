@@ -78,14 +78,16 @@ def test_csv_accepts_good_rows_reports_invalid_ones_and_deduplicates(library):
         "Miromesnil;80,25;04/03/2024;01;Rénovation complète;0;\n"
         "Invalide;non;2024-03-04;;Imprévu;;;\n"
         "Atelier;90;2024-01-01;;Rafraîchissement;;0\n"
-        "Atelier;90,00;2024-01-01;;refresh;;0,00\n"
+        "Atelier;90,00;2024-01-01;;refresh;;-0,00\n"
+        "Chantier\0invalide;90;2024-01-01;;refresh;;0,00\n"
     )
-    # A row wider than the template is reported at its actual file location.
+    # A bad line does not block the valid neighbours.
     response = client.post("/api/references/import?format=csv", content=csv.encode(), headers=HEADERS)
     assert response.status_code == 200
     output = response.json()
     assert output["created"] == 2 and output["duplicates"] == 1
     assert output["errors"][0]["line"] == 3
+    assert {"line": 6, "column": "nom", "message": "caractère non accepté"} in output["errors"]
     rows = {row["name"]: row for _, row in projects.values()}
     assert rows["Miromesnil"]["retained_ht"] == "0" and rows["Miromesnil"]["lot_costs"] == {}
     assert rows["Miromesnil"]["department"] == "01" and rows["Miromesnil"]["completed_on"] == "2024-03-04"
@@ -102,6 +104,8 @@ def test_excel_import_uses_first_sheet_and_reports_invalid_values_and_formulas(l
     sheet.append(["Premier", 84, date(2024, 6, 12), 0])
     sheet.append(["Invalide", -8, None, None])
     sheet.append(["Formule", "=4+3", None, None])
+    sheet.append(["Cellule isolée", 30])
+    sheet.cell(row=5, column=100, value=45)
     workbook.create_sheet().append(["Feuille ignorée"])
     data = BytesIO()
     workbook.save(data)
@@ -110,6 +114,7 @@ def test_excel_import_uses_first_sheet_and_reports_invalid_values_and_formulas(l
     assert result.json() == {"created": 1, "duplicates": 0, "errors": [
         {"line": 3, "column": "surface_m2", "message": "nombre strictement positif attendu"},
         {"line": 4, "column": "", "message": "Formule non acceptée ou cellule hors du modèle."},
+        {"line": 5, "column": "", "message": "Formule non acceptée ou cellule hors du modèle."},
     ]}
     first = next(iter(projects.values()))[1]
     assert first["completed_on"] == "2024-06-12" and first["retained_ht"] == "0"

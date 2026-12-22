@@ -13,6 +13,7 @@ from defusedxml.common import DefusedXmlException
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_core import PydanticCustomError
 
 from .estimation import Area, Condition, FinishLevel, Price, ReferenceCosts, WorkType, normalise
 
@@ -70,6 +71,18 @@ class ReferenceInput(ReferenceCosts):
             amount is not None for amount in costs.model_dump().values()
         )}
 
+    @field_validator("name", "municipality", "department", "region")
+    @classmethod
+    def validate_text(cls, value):
+        if value is not None:
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise PydanticCustomError("invalid_character", "Caractère non accepté") from exc
+            if "\x00" in value:
+                raise PydanticCustomError("invalid_character", "Caractère non accepté")
+        return value
+
     @field_validator("municipality", "department", "region")
     @classmethod
     def empty_location(cls, value):
@@ -90,7 +103,7 @@ class ImportFormatError(ValueError):
 def reference_record(reference: ReferenceInput, user_id: str) -> dict:
     def encode(value):
         if isinstance(value, Decimal):
-            return format(value.normalize(), "f")
+            return format(value.normalize(), "f") if value else "0"
         return value.isoformat()
 
     values = json.dumps(reference.model_dump(), default=encode, sort_keys=True, ensure_ascii=False)
@@ -131,9 +144,8 @@ def read_xlsx(data: bytes):
             raise ImportFormatError("Le classeur ne contient aucune feuille.")
         sheet = book.worksheets[0]
         sheet.reset_dimensions()
-        # Read a bounded region even if the workbook declares unused formatted columns.
-        max_columns = len(COLUMNS) + len(LOT_COLUMNS) + 1
-        for line, cells in enumerate(sheet.iter_rows(max_col=max_columns), 1):
+        # Inspect actual cells so data outside the template is reported even on sparse sheets.
+        for line, cells in enumerate(sheet.iter_rows(), 1):
             values = [cell.value for cell in cells]
             while values and values[-1] is None:
                 values.pop()
@@ -174,7 +186,7 @@ def line_error(line: int, issue: dict) -> dict:
         "decimal_type": "nombre attendu", "greater_than": "nombre strictement positif attendu",
         "greater_than_equal": "montant positif ou nul attendu", "literal_error": "choix inconnu",
         "decimal_max_places": "deux décimales au maximum", "decimal_max_digits": "nombre trop grand",
-        "decimal_whole_digits": "nombre trop grand",
+        "decimal_whole_digits": "nombre trop grand", "invalid_character": "caractère non accepté",
     }.get(issue["type"], "date attendue (AAAA-MM-JJ ou JJ/MM/AAAA)" if field == "completed_on" else "valeur invalide")
     return {"line": line, "column": FIELD_COLUMNS.get(field, field), "message": cause}
 
@@ -223,7 +235,7 @@ def parse_reference_file(data: bytes, format: Literal["csv", "xlsx"]) -> tuple[l
             rows.close()
     except UnicodeDecodeError as exc:
         raise ImportFormatError("Enregistrez le CSV en UTF-8 ou utilisez un classeur .xlsx.") from exc
-    except (BadZipFile, InvalidFileException, ParseError, DefusedXmlException, KeyError, ValueError, OSError) as exc:
+    except (BadZipFile, InvalidFileException, ParseError, DefusedXmlException, KeyError, IndexError, ValueError, OSError) as exc:
         if isinstance(exc, ImportFormatError):
             raise
         raise ImportFormatError("Fichier illisible. Utilisez le modèle CSV ou un classeur Excel .xlsx.") from exc

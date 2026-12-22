@@ -116,12 +116,15 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   return <>
     <h1>Importer des chantiers</h1>
     <p><a href="/api/references/template" download>Télécharger le modèle CSV</a></p>
-    <form className="reference-import" onSubmit={submit}>
-      <label>Fichier CSV ou Excel (.xlsx)
-        <input type="file" accept=".csv,.xlsx" required disabled={busy} onChange={event => {
-          setFile(event.target.files?.[0]); setSummary(undefined); setError(undefined);
-        }} />
+    <form className="reference-import" method="post" onSubmit={submit}>
+      <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
+        <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
+          aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
+            setFile(event.target.files?.[0]); setSummary(undefined); setError(undefined);
+          }} />
+        <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
       </label>
+      {file && <span className="reference-file-name">{file.name}</span>}
       <button type="submit" disabled={!file || busy}>{busy ? "Import en cours…" : "Importer"}</button>
     </form>
     {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>

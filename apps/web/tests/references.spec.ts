@@ -31,6 +31,7 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
   await expect(page.getByRole("heading", { name: "Atelier de Lyon" })).toBeVisible();
   await page.screenshot({ fullPage: true, path: test.info().outputPath("references.png") });
   await page.getByRole("link", { name: "Nouveau chantier" }).click();
+  await expect(page.locator("form.reference-form")).toHaveAttribute("method", "post");
   await page.getByLabel("Nom du chantier").fill("Atelier de Lyon");
   await page.getByLabel("Surface (m²)").fill("75");
   await page.getByLabel("Date du chantier").fill("2025-01-03");
@@ -55,7 +56,10 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
   await expect(page.getByRole("heading", { name: "Atelier de Lyon" })).toBeVisible();
   const row = page.getByRole("row", { name: /Électricité/ });
   await expect(row.getByRole("cell").nth(0)).toHaveText("—");
-  await expect(row.getByRole("cell").nth(2)).toHaveText(/0,00\s€/);
+  const finalCost = row.getByRole("cell").nth(2);
+  await expect(finalCost).toHaveText(/0,00\s€/);
+  const position = await finalCost.boundingBox();
+  expect(position!.x + position!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("fiche-reference.png") });
 });
