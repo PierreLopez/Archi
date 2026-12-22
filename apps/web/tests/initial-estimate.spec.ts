@@ -36,7 +36,7 @@ test("absence de tarif et saisie manuelle avec TVA modifiée", async ({ page }) 
   await page.route(`${api}/initial-estimate`, (route) => {
     const data = route.request().postDataJSON();
     if (!data.manual_price) return route.fulfill({ status: 409, json: { detail: { code: "tariff_missing" } } });
-    expect(data).toMatchObject({ manual_price: "1500", vat_rate: "0.1000" });
+    expect(data).toMatchObject({ manual_price: "1500", vat_rate: "0.100000" });
     return route.fulfill({ json: {
       ...result, source: "manual", price_per_m2_ht: "1500.00", vat_rate: "0.10", comparables: [],
       budget_ht: "120000.00", budget_ttc: "132000.00", vat: "12000.00", comparable_price: null,
@@ -78,4 +78,21 @@ test("critères manquants et estimation non calculée", async ({ page }) => {
   await page.goto(path);
   await expect(page.getByText("Estimation non calculée.")).toBeVisible();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Complétez le type de travaux");
+});
+
+test("changer uniquement le tarif conserve la précision du taux enregistré", async ({ page }) => {
+  const prior = { ...result, source: "manual", price_per_m2_ht: "1300.00", vat_rate: "0.123456" };
+  await page.route(api, (route) => route.fulfill({ json: project }));
+  let calls = 0;
+  await page.route(`${api}/initial-estimate`, (route) => {
+    calls++;
+    if (calls > 1) expect(route.request().postDataJSON()).toEqual({ manual_price: "1400", use_grid: false });
+    return route.fulfill({ json: { ...prior, price_per_m2_ht: calls === 1 ? "1300.00" : "1400.00" } });
+  });
+  await page.goto(path);
+  await expect(page.getByLabel("TVA (%)")).toHaveValue("12.3456");
+  await page.getByLabel("Prix manuel").fill("1400");
+  await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
+  await expect(page.getByText(/1\s400,00.*m²/).first()).toBeVisible();
+  expect(calls).toBe(2);
 });

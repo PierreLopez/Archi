@@ -52,8 +52,8 @@ create table public.estimate_versions (
 
 create index estimate_versions_project_latest on public.estimate_versions (project_id, id desc);
 alter table public.estimate_versions enable row level security;
-revoke all on public.estimate_versions from public, anon, authenticated;
-grant select, insert (project_id, inputs, result) on public.estimate_versions to authenticated;
+revoke all on public.estimate_versions from public, anon, authenticated, service_role;
+grant select on public.estimate_versions to authenticated;
 
 create policy read_own_estimate_versions on public.estimate_versions for select to authenticated
   using (exists (
@@ -61,14 +61,35 @@ create policy read_own_estimate_versions on public.estimate_versions for select 
     where projects.id = estimate_versions.project_id and projects.owner_id = (select auth.uid())
   ));
 
-create policy append_current_draft_version on public.estimate_versions for insert to authenticated
-  with check (exists (
-    select 1 from public.projects join public.estimates on estimates.project_id = projects.id
-    where projects.id = estimate_versions.project_id and projects.owner_id = (select auth.uid())
-      and estimates.status = 'draft'
-      and projects.area_m2 = (inputs ->> 'area_m2')::numeric
-      and projects.address = inputs ->> 'address'
-      and estimates.work_type::text = inputs ->> 'work_type'
-      and estimates.finish_level::text = inputs ->> 'finish_level'
-      and estimates.initial_condition::text = inputs ->> 'initial_condition'
-  ));
+-- Only FastAPI may write official versions. The function rechecks ownership and inputs
+-- under the project and estimate locks, then skips a concurrent identical calculation.
+create function public.save_initial_estimate(
+  p_project_id uuid, p_architect_id uuid, p_inputs jsonb, p_result jsonb
+) returns boolean language plpgsql security definer set search_path = ''
+as $$
+declare
+  last_version public.estimate_versions%rowtype;
+begin
+  perform 1 from public.projects p join public.estimates e on e.project_id = p.id
+  where p.id = p_project_id and p.owner_id = p_architect_id
+    and e.status = 'draft' and p.area_m2 = (p_inputs ->> 'area_m2')::numeric
+    and p.address = p_inputs ->> 'address'
+    and e.work_type::text = p_inputs ->> 'work_type'
+    and e.finish_level::text = p_inputs ->> 'finish_level'
+    and e.initial_condition::text = p_inputs ->> 'initial_condition'
+  for update of p, e;
+  if not found then return false; end if;
+
+  select * into last_version from public.estimate_versions
+    where project_id = p_project_id order by id desc limit 1;
+  if found and last_version.inputs = p_inputs and last_version.result = p_result then
+    return true;
+  end if;
+  insert into public.estimate_versions (project_id, inputs, result)
+    values (p_project_id, p_inputs, p_result);
+  return true;
+end;
+$$;
+
+revoke all on function public.save_initial_estimate(uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.save_initial_estimate(uuid, uuid, jsonb, jsonb) to service_role;

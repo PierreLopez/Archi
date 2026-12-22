@@ -13,7 +13,7 @@ python3 -m venv .venv
 supabase start
 ```
 
-Copier `.env.example` dans `.env` et compléter `SUPABASE_PUBLISHABLE_KEY` avec la clé publique affichée par `supabase status`. Lancer les deux commandes suivantes dans des terminaux distincts depuis la racine.
+Copier `.env.example` dans `.env` et compléter `SUPABASE_PUBLISHABLE_KEY` avec la clé publique affichée par `supabase status`. Compléter aussi `SUPABASE_SERVER_KEY` avec la clé serveur de l’instance locale pour enregistrer les résultats calculés. Cette clé reste dans le processus FastAPI. Lancer les deux commandes suivantes dans des terminaux distincts depuis la racine.
 
 ```sh
 .venv/bin/uvicorn app.main:app --app-dir apps/api --env-file .env --reload

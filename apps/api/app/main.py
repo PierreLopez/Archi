@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -154,7 +155,7 @@ def sign_out(session: Annotated[str | None, Cookie(alias=SESSION)] = None):
     return response
 
 
-def require_user(
+def require_identity(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     session: Annotated[str | None, Cookie(alias=SESSION)] = None,
 ):
@@ -166,7 +167,17 @@ def require_user(
         raise HTTPException(401, "Session invalide")
     if not response.is_success:
         raise HTTPException(503, "Vérification indisponible")
-    return token
+    return Identity(token, response.json().get("id"))
+
+
+@dataclass(frozen=True)
+class Identity:
+    token: str
+    user_id: str | None
+
+
+def require_user(identity: Annotated[Identity, Depends(require_identity)]):
+    return identity.token
 
 
 UserToken = Annotated[str, Depends(require_user)]
@@ -327,8 +338,30 @@ def load_cost_references(token: str):
         cursor = page[-1]["id"]
 
 
+def save_version(project_id: UUID, user_id: str | None, criteria: Criteria, snapshot: dict) -> bool:
+    root = os.getenv("SUPABASE_URL")
+    key = os.getenv("SUPABASE_SERVER_KEY")
+    if not root or not key or not user_id:
+        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
+    headers = {"apikey": key}
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
+    try:
+        response = httpx.post(
+            f"{root.rstrip('/')}/rest/v1/rpc/save_initial_estimate", headers=headers, timeout=5,
+            json={"p_project_id": str(project_id), "p_architect_id": user_id,
+                  "p_inputs": criteria.model_dump(mode="json"), "p_result": snapshot},
+        )
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "Enregistrement de l’estimation indisponible") from exc
+    if not response.is_success:
+        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
+    return response.json() is True
+
+
 @app.post("/api/projects/{project_id}/initial-estimate", dependencies=[Depends(same_origin)])
-def calculate_initial(project_id: UUID, data: CalculateInitial, token: UserToken):
+def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annotated[Identity, Depends(require_identity)]):
+    token = identity.token
     rows = database_rows("projects", token, {
         "select": f"area_m2,address,estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}",
     })
@@ -364,14 +397,9 @@ def calculate_initial(project_id: UUID, data: CalculateInitial, token: UserToken
         raise HTTPException(503, "Règles ou références de calcul invalides") from exc
 
     snapshot = calculated.model_dump(mode="json")
-    stored = supabase_request(
-        "POST", "/rest/v1/estimate_versions", token, prefer="return=minimal",
-        json={"project_id": str(project_id), "inputs": criteria.model_dump(mode="json"), "result": snapshot},
-    )
-    if stored.status_code == 403:
+    stored = save_version(project_id, identity.user_id, criteria, snapshot)
+    if not stored:
         raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})
-    if not stored.is_success:
-        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
     return private_json(snapshot)
 
 

@@ -15,7 +15,7 @@ type Result = {
 type Options = { manual_price?: string; vat_rate?: string; use_grid?: boolean };
 
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
-const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 2 });
+const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 4 });
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
 function amount(value: string) {
   const [whole, fraction = "00"] = value.split(".");
@@ -32,6 +32,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
   const [busy, setBusy] = useState(true);
   const [manual, setManual] = useState(false);
   const [vat, setVat] = useState("");
+  const [vatChanged, setVatChanged] = useState(false);
   const [price, setPrice] = useState("");
   const lastOptions = useRef<Options>({});
 
@@ -59,7 +60,8 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       }
       const data: Result = await response.json();
       setResult(data);
-      setVat((Number(data.vat_rate) * 100).toFixed(2).replace(/\.?0+$/, ""));
+      setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
+      setVatChanged(false);
       setPrice(data.source === "manual" ? data.price_per_m2_ht : "");
       setManual(data.source === "manual");
     } catch {
@@ -78,7 +80,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const options: Options = {
-      vat_rate: vat === "" ? undefined : (Number(vat) / 100).toFixed(4),
+      vat_rate: !vatChanged || vat === "" ? undefined : (Number(vat) / 100).toFixed(6),
       manual_price: manual && price !== "" ? price : undefined,
       use_grid: !manual && result?.source === "manual",
     };
@@ -139,8 +141,8 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
         value={price} onChange={(e) => setPrice(e.target.value)} required /></label>}
-      <label>TVA (%)<input type="number" inputMode="decimal" step="0.01" min="0" max="100"
-        value={vat} onChange={(e) => setVat(e.target.value)} placeholder="Taux par défaut" /></label>
+      <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
+        value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); }} placeholder="Taux par défaut" /></label>
       <button type="submit" disabled={busy}>Actualiser l’estimation</button>
     </form>}
   </section>;

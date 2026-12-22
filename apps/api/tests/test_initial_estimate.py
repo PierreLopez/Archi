@@ -89,12 +89,15 @@ def test_private_endpoint_persists_snapshot_and_reuses_it_until_input_changes(mo
         if path in ("/rest/v1/architect_rules", "/rest/v1/cost_references"):
             return httpx.Response(200, json=[])
         assert path == "/rest/v1/estimate_versions"
-        if method == "POST":
-            versions.insert(0, kwargs["json"])
-            return httpx.Response(201)
         return httpx.Response(200, json=versions[:1])
 
+    def persist(project_id, actor, inputs, snapshot):
+        assert str(project_id) == PROJECT and actor == "architect"
+        versions.insert(0, {"inputs": inputs.model_dump(mode="json"), "result": snapshot})
+        return True
+
     monkeypatch.setattr(main, "supabase_request", upstream)
+    monkeypatch.setattr(main, "save_version", persist)
     client = TestClient(main.app)
     assert client.post(URL, json={}).status_code == 401
     first = client.post(URL, headers=AUTH, json={})
@@ -124,3 +127,18 @@ def test_incomplete_or_inaccessible_project_never_runs_estimate(monkeypatch):
     assert client.post(URL, headers=AUTH, json={}).json()["detail"]["code"] == "criteria_missing"
     project_rows.clear()
     assert client.post(URL, headers=AUTH, json={}).status_code == 404
+
+
+def test_writer_uses_server_credentials_and_verified_identity(monkeypatch):
+    def write(url, *, headers, timeout, json):
+        assert url == "https://local.test/rest/v1/rpc/save_initial_estimate"
+        assert headers == {"apikey": "sb_secret_fixture_only"}
+        assert json["p_architect_id"] == PROJECT
+        assert json["p_project_id"] == PROJECT
+        assert json["p_inputs"]["area_m2"] == "80"
+        return httpx.Response(200, json=True)
+
+    monkeypatch.setenv("SUPABASE_URL", "https://local.test")
+    monkeypatch.setenv("SUPABASE_SERVER_KEY", "sb_secret_fixture_only")
+    monkeypatch.setattr(httpx, "post", write)
+    assert main.save_version(main.UUID(PROJECT), PROJECT, CRITERIA, {"budget_ht": "96000.00"})
