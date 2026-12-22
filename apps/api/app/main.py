@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -8,7 +9,11 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .estimation import (
+    Criteria, MissingTariff, Price, Rate, Reference, Rules, initial_estimate,
+)
 
 app = FastAPI(title="Archi API", version="0.1.0")
 bearer = HTTPBearer(auto_error=False)
@@ -150,7 +155,7 @@ def sign_out(session: Annotated[str | None, Cookie(alias=SESSION)] = None):
     return response
 
 
-def require_user(
+def require_identity(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     session: Annotated[str | None, Cookie(alias=SESSION)] = None,
 ):
@@ -162,7 +167,17 @@ def require_user(
         raise HTTPException(401, "Session invalide")
     if not response.is_success:
         raise HTTPException(503, "Vérification indisponible")
-    return token
+    return Identity(token, response.json().get("id"))
+
+
+@dataclass(frozen=True)
+class Identity:
+    token: str
+    user_id: str | None
+
+
+def require_user(identity: Annotated[Identity, Depends(require_identity)]):
+    return identity.token
 
 
 UserToken = Annotated[str, Depends(require_user)]
@@ -282,6 +297,110 @@ def rules(token: UserToken):
     if not defaults.is_success or not defaults.json():
         raise HTTPException(503, "Règles indisponibles")
     return private_json({"source": "default", "rules": defaults.json()[0]["rules"]})
+
+
+class CalculateInitial(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    manual_price: Price | None = None
+    vat_rate: Rate | None = None
+    use_grid: bool = False
+
+
+def database_rows(path: str, token: str, params: dict):
+    response = supabase_request("GET", f"/rest/v1/{path}", token, params=params)
+    if not response.is_success:
+        raise HTTPException(503, "Données de l’estimation indisponibles")
+    return response.json()
+
+
+def load_estimation_rules(token: str):
+    default = database_rows("default_rules", token, {"id": "eq.1", "select": "rules"})
+    personal = database_rows("architect_rules", token, {"select": "rules", "limit": 1})
+    if not default:
+        raise HTTPException(503, "Règles par défaut indisponibles")
+    raw = default[0]["rules"]
+    if personal:
+        raw = raw | personal[0]["rules"]
+    return Rules.model_validate(raw), "personal" if personal else "default"
+
+
+def load_cost_references(token: str):
+    references = []
+    cursor = None
+    while True:
+        params = {"select": ",".join(Reference.model_fields), "order": "id.asc", "limit": 500}
+        if cursor:
+            params["id"] = f"gt.{cursor}"
+        page = database_rows("cost_references", token, params)
+        references.extend(Reference.model_validate(row) for row in page)
+        if len(page) < 500:
+            return references
+        cursor = page[-1]["id"]
+
+
+def save_version(project_id: UUID, user_id: str | None, criteria: Criteria, snapshot: dict) -> bool:
+    root = os.getenv("SUPABASE_URL")
+    key = os.getenv("SUPABASE_SERVER_KEY")
+    if not root or not key or not user_id:
+        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
+    headers = {"apikey": key}
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
+    try:
+        response = httpx.post(
+            f"{root.rstrip('/')}/rest/v1/rpc/save_initial_estimate", headers=headers, timeout=5,
+            json={"p_project_id": str(project_id), "p_architect_id": user_id,
+                  "p_inputs": criteria.model_dump(mode="json"), "p_result": snapshot},
+        )
+    except httpx.RequestError as exc:
+        raise HTTPException(503, "Enregistrement de l’estimation indisponible") from exc
+    if not response.is_success:
+        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
+    return response.json() is True
+
+
+@app.post("/api/projects/{project_id}/initial-estimate", dependencies=[Depends(same_origin)])
+def calculate_initial(project_id: UUID, data: CalculateInitial, identity: Annotated[Identity, Depends(require_identity)]):
+    token = identity.token
+    rows = database_rows("projects", token, {
+        "select": f"area_m2,address,estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}",
+    })
+    if not rows:
+        raise HTTPException(404, "Projet introuvable")
+    project = rows[0]
+    draft = project["estimate"]
+    if not draft or draft["status"] != "draft" or any(draft.get(key) is None for key in WORK_FIELDS.split(",")):
+        raise HTTPException(409, {"code": "criteria_missing", "message": "Complétez les critères des travaux."})
+    criteria = Criteria.model_validate({"area_m2": project["area_m2"], "address": project["address"], **draft})
+    previous = database_rows("estimate_versions", token, {
+        "select": "inputs,result", "project_id": f"eq.{project_id}", "order": "id.desc", "limit": 1,
+    })
+    last = previous[0] if previous else None
+    if last and data.manual_price is None and data.vat_rate is None and not data.use_grid:
+        if Criteria.model_validate(last["inputs"]) == criteria:
+            return private_json(last["result"])
+
+    manual = None if data.use_grid else data.manual_price
+    vat_rate = data.vat_rate
+    if last:
+        if manual is None and not data.use_grid and last["result"].get("source") == "manual":
+            manual = Decimal(last["result"]["price_per_m2_ht"])
+        if vat_rate is None:
+            vat_rate = Decimal(last["result"]["vat_rate"])
+    try:
+        effective_rules, rule_source = load_estimation_rules(token)
+        references = load_cost_references(token) if manual is None else []
+        calculated = initial_estimate(criteria, effective_rules, references, rule_source, manual, vat_rate)
+    except MissingTariff as exc:
+        raise HTTPException(409, {"code": "tariff_missing", "message": "Aucun tarif pour ces critères."}) from exc
+    except ValidationError as exc:
+        raise HTTPException(503, "Règles ou références de calcul invalides") from exc
+
+    snapshot = calculated.model_dump(mode="json")
+    stored = save_version(project_id, identity.user_id, criteria, snapshot)
+    if not stored:
+        raise HTTPException(409, {"code": "draft_changed", "message": "Le brouillon a changé. Relancez le calcul."})
+    return private_json(snapshot)
 
 
 @app.post("/api/estimates/calculate", response_model=EstimateOutput)

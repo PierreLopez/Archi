@@ -22,7 +22,7 @@ Le monorepo cible reprend les conventions de Five. Les versions exactes des dép
 
 ## Responsabilités
 
-Le moteur Python est la source de vérité des calculs. Le navigateur envoie les critères et affiche le résultat renvoyé par l’API. Un aperçu interactif éventuel doit rester cohérent avec ce moteur. Les montants persistés utilisent une représentation décimale et une règle d’arrondi explicite à définir avant les premiers calculs.
+Le moteur Python est la source de vérité des calculs. Le navigateur envoie les critères et affiche le résultat renvoyé par l’API. Un aperçu interactif éventuel doit rester cohérent avec ce moteur. Les montants sont calculés avec Decimal. Le prix au m², le budget HT et la TVA sont arrondis au centime en demi supérieur avant la somme TTC.
 
 Supabase Auth gère les sessions. L’API vérifie les jetons et transmet l’identité de l’utilisateur aux accès aux données protégés par RLS. Les clés privilégiées restent côté serveur. Les migrations sont versionnées et testées sur une base locale ou jetable.
 
@@ -42,7 +42,11 @@ Le prix provisoire au m² combine la grille et les chantiers similaires selon un
 
 Le budget initial est la surface multipliée par le prix au m². Les lots sont initialisés à partir des comparables disponibles ou de pourcentages de secours. Les honoraires dépendent de la surface et de la mission. Les calculs utilisent des montants HT avec un taux de TVA unique par estimation, configurable. Les montants TTC sont affichables et exportables.
 
-Les valeurs chiffrées, les poids, les seuils d’honoraires et les critères de suggestion sont à définir avec l’architecte. Les exemples des issues restent illustratifs.
+Les hypothèses initiales de l’US 3 sont stockées dans `default_rules`. La grille comporte 36 combinaisons, avec une TVA par défaut de 20 %. Le calcul applique 70 % de la grille et 30 % des comparables lorsque ceux-ci sont utilisables. Il utilise la grille seule en leur absence et permet un tarif manuel par projet. Les valeurs sont à calibrer avec l’architecte.
+
+La sélection des comparables suit les scores de l’US 7. Le calcul déduit la commune et le département d’une adresse contenant un code postal suivi de la commune. Le critère de localisation est partiel ou nul quand les données manquent. Il ne fait aucun appel à un service de géocodage. La saisie et l’import des chantiers de référence relèvent de l’US 7.
+
+La consultation du résultat initialise un calcul lorsque le brouillon est complet. Une modification de sa surface, de son adresse ou de ses critères déclenche un nouveau calcul à la prochaine consultation. Les résultats déjà calculés conservent leurs entrées, tarifs, règles et sources. Un changement de règles seul ne relance pas le calcul. Les seuils d’honoraires et les critères de suggestion suivent leurs US dédiées.
 
 ## Livraison proposée
 
@@ -57,4 +61,4 @@ Chaque tranche se vérifie avec des tests métier, des tests d’accès et les p
 
 ## Questions restantes
 
-Définir avec l’architecte les tarifs initiaux, le taux de TVA par défaut, les arrondis, les poids et seuils, les critères minimaux de suggestion, les doublons d’import et le fonctionnement des invitations. Clarifier également le devenir des références lors d’une suppression définitive.
+Calibrer les hypothèses initiales avec l’architecte. Préciser les seuils d’honoraires, les critères minimaux de suggestion et les doublons d’import. Clarifier également le devenir des références lors d’une suppression définitive.
