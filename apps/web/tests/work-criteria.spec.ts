@@ -21,7 +21,11 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   });
   await page.goto(projectPath);
   await page.getByRole("link", { name: "Travaux" }).click();
-  await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Décrire les travaux", level: 1 })).toBeVisible();
+  const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
+  await expect(steps.locator('[aria-current="step"]')).toContainText("Travaux");
+  await expect(steps.getByText("Lots", { exact: true }).locator("..")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", { name: "Voir l’estimation" })).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("radio", { name: "Rénovation complète" }).check();
   await page.getByRole("radio", { name: "Premium" }).check();
@@ -35,6 +39,11 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   await expect(page.getByRole("radio", { name: "Rénovation partielle" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Premium" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Moyen" })).toBeChecked();
+  await page.route(`${endpoint}/initial-estimate`, (route) =>
+    route.fulfill({ status: 409, json: { detail: { code: "criteria_missing" } } }));
+  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.getByRole("heading", { name: "Estimation du projet", level: 1 })).toBeVisible();
 });
 
 test("l’échec de sauvegarde laisse les choix modifiables et permet de réessayer", async ({ page }) => {

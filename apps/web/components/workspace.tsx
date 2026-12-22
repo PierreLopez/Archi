@@ -8,6 +8,7 @@ import { announceSessionChange, observeSessionChanges } from "./session";
 import { ProjectForm, type Project } from "./project-form";
 import { WorkCriteriaForm } from "./work-criteria";
 import { InitialEstimate } from "./initial-estimate";
+import { EstimateSteps } from "./estimate-steps";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
@@ -78,12 +79,14 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
       <nav aria-label="Navigation principale">
         {/* A document navigation lets the browser warn if autosave hasn't finished. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/projets" aria-current={projectId || create ? undefined : "page"}>Projets</a>
+        <a href="/projets" className="project-nav" aria-current={projectId || create ? undefined : "page"}>
+          <span className="folder-icon" aria-hidden="true" />Projets
+        </a>
       </nav>
       <button className="secondary" disabled={busy} onClick={signOut}>Se déconnecter</button>
     </aside>
     <main className="work-content">
-      <h1>{create ? "Nouveau projet" : loaded && "project" in loaded ? loaded.project.name : projectId ? "Projet" : "Projets"}</h1>
+      {!projectId && !create && <h1>Projets</h1>}
       {!projectId && !create && loaded && "projects" in loaded &&
         <Link className="action" href="/projets/nouveau">Nouveau projet</Link>}
       {!loaded && <p role="status">Chargement…</p>}
@@ -92,9 +95,12 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
         <button className="secondary" onClick={() => { setLoaded(undefined); retry(revision + 1); }}>Réessayer</button>
       </>}
       {loaded && "projects" in loaded && (create
-        ? <><p>Renseignez les informations du projet pour créer son brouillon d’estimation.</p>
-            <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}`)} />
-          </>
+        ? <div className="estimate-flow">
+            <EstimateSteps active="project" />
+            <h1>Nouvelle estimation</h1>
+            <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
+            <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
+          </div>
         : loaded.projects.length ? <ul className="project-list">
             {loaded.projects.map((project) => <li key={project.id}>
               <Link href={`/projets/${project.id}`}><strong>{project.name}</strong>
@@ -102,28 +108,27 @@ export function Workspace({ projectId, create = false, work = false, estimate = 
               </Link>
             </li>)}
           </ul> : <p>Aucun projet enregistré.</p>)}
-      {loaded && "project" in loaded && <>
-        {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
-        {loaded.project.estimate?.status === "draft" && <nav className="draft-steps" aria-label="Étapes du brouillon">
-          {/* Document navigation preserves the unsaved-changes warning. */}
-          <a href={`/projets/${loaded.project.id}`} aria-current={!work && !estimate ? "step" : undefined}>Projet</a>
-          <a href={`/projets/${loaded.project.id}/travaux`} aria-current={work ? "step" : undefined}>Travaux</a>
-          <a href={`/projets/${loaded.project.id}/estimation`} aria-current={estimate ? "step" : undefined}>Estimation</a>
-        </nav>}
+      {loaded && "project" in loaded && <div className="estimate-flow">
+        {loaded.project.estimate?.status === "draft" && <EstimateSteps
+          active={estimate ? "estimate" : work ? "work" : "project"} projectId={loaded.project.id}
+          workComplete={Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
+            && loaded.project.estimate.initial_condition)}
+        />}
         {estimate ? <InitialEstimate projectId={loaded.project.id} login={login} /> : work ? (
           loaded.project.estimate?.status === "draft" ? <>
-            <h2>Décrire les travaux</h2>
-            <p>Les choix sont enregistrés automatiquement dans le brouillon.</p>
+            <h1>Décrire les travaux</h1>
+            <p className="flow-caption">Étape 2 sur 4 · {loaded.project.name}</p>
             <WorkCriteriaForm key={loaded.project.id} projectId={loaded.project.id}
               initial={loaded.project.estimate} login={login} onDirtyChange={setUnsaved} />
           </> : <p role="alert">Aucun brouillon de travaux disponible.</p>
         ) : <>
-          <h2>Informations du projet</h2>
-          <p>Les modifications valides sont enregistrées automatiquement.</p>
+          <h1>{loaded.project.name}</h1>
+          <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
+          {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
           <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
             onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} onDirtyChange={setUnsaved} />
         </>}
-      </>}
+      </div>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>
   </div>;

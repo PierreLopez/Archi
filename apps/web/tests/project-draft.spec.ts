@@ -36,7 +36,10 @@ test("créer un projet, sauvegarder automatiquement et reprendre le brouillon", 
   await page.getByRole("link", { name: "Nouveau projet" }).click();
   await fillNewProject(page);
   await page.screenshot({ path: test.info().outputPath("creation-projet.png") });
-  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(page).toHaveURL(/\/travaux$/);
+  await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
+  await page.getByRole("link", { name: /Projet, terminé/ }).click();
   await expect(page.getByText("Brouillon", { exact: true })).toBeVisible();
   await page.getByLabel("Surface (m²)").fill("85");
   await expect(page.getByRole("status")).toHaveText("Projet enregistré.");
@@ -56,7 +59,7 @@ test("la création exige une adresse et une surface positive", async ({ page }) 
   await fillNewProject(page);
   const surface = page.getByLabel("Surface (m²)");
   const address = page.getByLabel("Adresse");
-  const submit = page.getByRole("button", { name: "Créer le projet" });
+  const submit = page.getByRole("button", { name: "Suivant" });
   for (const value of ["", "0", "-1"]) {
     await surface.fill(value);
     await submit.click();
@@ -120,11 +123,12 @@ test("une réponse de création perdue ne duplique pas le projet et préserve la
   });
   await page.goto("/projets/nouveau");
   await fillNewProject(page);
-  await page.getByRole("button", { name: "Créer le projet" }).click();
+  await page.getByRole("button", { name: "Suivant" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Création impossible.");
   await page.getByLabel("Nom du projet").fill("Atelier corrigé");
-  await page.getByRole("button", { name: "Créer le projet" }).click();
-  await expect(page.getByRole("heading", { name: "Atelier corrigé" })).toBeVisible();
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
+  await expect(page.getByText(/Étape 2 sur 4 · Atelier corrigé/)).toBeVisible();
   expect(attempts).toBe(2);
   expect(corrected).toBe(true);
 });

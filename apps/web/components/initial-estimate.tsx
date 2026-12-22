@@ -150,7 +150,8 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
   const fees = result?.fees;
 
   return <section className="estimate-panel" aria-labelledby="estimate-title">
-    <h2 id="estimate-title">Estimation initiale</h2>
+    <h1 id="estimate-title">Estimation du projet</h1>
+    <p className="flow-caption">Étape 4 sur 4 · Résultat provisoire</p>
     {busy && <p role="status">Calcul de l’estimation…</p>}
     {!result && !busy && <p>Estimation non calculée.</p>}
     {error === "criteria_missing" && <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>}
@@ -165,19 +166,23 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       <button className="secondary" type="button" onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
     </>}
     {result && <>
-      <p className="draft-label">Estimation provisoire</p>
-      <dl className="estimate-totals">
-        <div><dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd></div>
-        <div>
+      <div className="result-banner">
+        <dl className="result-main">
+          <dt>Budget travaux HT</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd>
+        </dl>
+        <dl className="result-side">
+          <dt className="visually-hidden">Prix au m² HT</dt>
+          <dd className="result-unit">{amount(result.price_per_m2_ht)}/m² <small>HT</small></dd>
           <dt>Honoraires HT</dt>
-          <dd className={fees?.amount_ht != null ? "estimate-total" : undefined}>
-            {fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}
+          <dd>
+            <strong>{fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}</strong>
             {fees && !fees.decision_required && <small className="fee-hint">
               {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
             </small>}
           </dd>
-        </div>
-        <div><dt>Prix au m² HT</dt><dd>{amount(result.price_per_m2_ht)} / m²</dd></div>
+        </dl>
+      </div>
+      <dl className="result-tax">
         <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
@@ -208,7 +213,10 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       </details>
       <EstimateSources result={result} />
     </>}
-    {(result || error === "tariff_missing") && <form className="estimate-options" method="post" onSubmit={submit}>
+    {(result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
+      open={error === "tariff_missing" ? true : undefined}>
+      <summary>Tarif travaux et TVA</summary>
+      <form className="estimate-options" method="post" onSubmit={submit}>
       <label className="inline-choice"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
@@ -216,6 +224,7 @@ export function InitialEstimate({ projectId, login }: { projectId: string; login
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
         value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); }} placeholder="Taux par défaut" /></label>
       <button type="submit" disabled={busy}>Actualiser l’estimation</button>
-    </form>}
+      </form>
+    </details>}
   </section>;
 }

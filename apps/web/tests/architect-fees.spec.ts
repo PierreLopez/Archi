@@ -37,12 +37,14 @@ test("choix de la mission, montant et taux, puis ajustement personnalisé", asyn
     return route.fulfill({ json: quote });
   });
   await page.goto(path);
+  await page.getByText("Tarif travaux et TVA", {exact: true}).click();
   await page.getByLabel("TVA (%)").fill("5.5");
   await page.getByRole("combobox", { name: "Mission", exact: true }).selectOption("full");
   await page.locator(".fee-options").getByRole("button", { name: "Calculer les honoraires" }).click();
   await expect(page.getByText(/12\s480,00/)).toBeVisible();
   await expect(page.getByText(/Grille · 13/)).toBeVisible();
   await expect(page.getByLabel("TVA (%)")).toHaveValue("5.5");
+  await page.getByText("Tarif travaux et TVA", {exact: true}).click();
   const panel = page.locator("details.fee-details");
   if (await panel.getAttribute("open") === null) await panel.locator("summary").click();
   await expect(panel.getByText(/14\s976,00/)).toBeVisible();
