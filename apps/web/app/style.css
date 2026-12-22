@@ -268,6 +268,7 @@ a { color: inherit; }
 }
 
 .workspace-nav { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.workspace-nav .project-nav:not([data-section-active]):not(:hover):not(:focus-visible) { background: transparent; }
 .reference-icon {
   width: 0.9rem; height: 1rem; border: 1.5px solid currentColor; border-radius: 2px;
   background: linear-gradient(currentColor, currentColor) center 40% / 55% 1px no-repeat,

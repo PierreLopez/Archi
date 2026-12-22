@@ -26,8 +26,9 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
     return route.fulfill({ status: 201, json: { id: referenceId, duplicate: false } });
   });
   await page.goto("/references");
-  await expect(page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Références" }))
-    .toHaveAttribute("aria-current", "page");
+  const navigation = page.getByRole("navigation", { name: "Navigation principale" });
+  await expect(navigation.getByRole("link", { name: "Références" })).toHaveAttribute("aria-current", "page");
+  await expect(navigation.getByRole("link", { name: "Projets" })).not.toHaveAttribute("data-section-active");
   await expect(page.getByRole("heading", { name: "Atelier de Lyon" })).toBeVisible();
   await page.screenshot({ fullPage: true, path: test.info().outputPath("references.png") });
   await page.getByRole("link", { name: "Nouveau chantier" }).click();

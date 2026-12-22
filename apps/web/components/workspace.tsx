@@ -83,11 +83,13 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       <nav className="workspace-nav" aria-label="Navigation principale">
         {/* A document navigation lets the browser warn if autosave hasn't finished. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/projets" className="project-nav" aria-current={projectId || create || referencesOpen ? undefined : "page"}>
+        <a href="/projets" className="project-nav" data-section-active={!referencesOpen || undefined}
+          aria-current={projectId || create || referencesOpen ? undefined : "page"}>
           <span className="folder-icon" aria-hidden="true" />Projets
         </a>
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/references" className="project-nav reference-nav" aria-current={referencesOpen ? "page" : undefined}>
+        <a href="/references" className="project-nav" data-section-active={referencesOpen || undefined}
+          aria-current={referencesOpen ? "page" : undefined}>
           <span className="reference-icon" aria-hidden="true" />Références
         </a>
       </nav>
