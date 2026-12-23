@@ -6,7 +6,7 @@ type Lot = { key: string; name: string; amount_ht: string };
 export type Version = {
   id: string; created_at: string; budget_ht: string; price_per_m2_ht: string;
   source: "grid" | "mixed" | "manual"; comment: string;
-  target: "budget" | "unit_price" | "lot" | "lots" | "rules" | null;
+  target: "budget" | "unit_price" | "lot" | "lots" | "rules" | "restore" | null;
 };
 export type Correction = {
   request_id: string; base_version_id: string; target: "budget" | "unit_price" | "lot";
@@ -14,7 +14,7 @@ export type Correction = {
 };
 
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
-const titles = { budget: "Budget travaux", unit_price: "Prix au m²", lot: "Montant d’un lot", lots: "Lots détaillés", rules: "Recalcul des règles" };
+const titles = { budget: "Budget travaux", unit_price: "Prix au m²", lot: "Montant d’un lot", lots: "Lots détaillés", rules: "Recalcul des règles", restore: "Restauration" };
 
 export function CorrectionForm({ version, lots, disabled, onChange, onSave, onCancel }: {
   version: Version; lots: Lot[]; disabled: boolean; onChange: () => void;
