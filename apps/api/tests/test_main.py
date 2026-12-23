@@ -52,7 +52,7 @@ def test_projects_forward_identity_to_rls(monkeypatch):
         assert headers == {"Authorization": "Bearer fake-token", "apikey": "fake-key"}
         if path.endswith("/auth/v1/user"):
             return httpx.Response(200, json={"id": "test-user"})
-        assert path.endswith("/rest/v1/projects")
+        assert path.endswith("/rest/v1/rpc/list_projects")
         return httpx.Response(200, json=[{"name": "Projet fictif"}])
     monkeypatch.setenv("SUPABASE_URL", "https://example.test")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "fake-key")

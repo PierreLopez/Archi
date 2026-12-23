@@ -33,7 +33,7 @@ test("créer un projet, sauvegarder automatiquement et reprendre le brouillon", 
     await route.fulfill({ json: stored });
   });
   await page.goto("/projets");
-  await page.getByRole("link", { name: "Nouveau projet" }).click();
+  await page.getByRole("link", { name: "Créer un projet" }).click();
   await fillNewProject(page);
   await page.screenshot({ path: test.info().outputPath("creation-projet.png") });
   await page.getByRole("button", { name: "Suivant" }).click();
