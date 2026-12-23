@@ -89,7 +89,6 @@ a { color: inherit; }
 .property-options input { width: auto; margin: 0; accent-color: var(--color-accent); }
 .action { display: inline-block; margin-top: var(--space-6); background: var(--color-primary); color: white; padding: 0.65rem 0.75rem; border-radius: var(--radius-control); text-decoration: none; }
 .action:hover { background: var(--color-primary-hover); }
-.draft-label { width: fit-content; color: var(--color-text); background: var(--color-selection); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); }
 
 .criteria-form { display: grid; gap: var(--space-6); max-width: 46rem; margin-top: var(--space-6); }
 .criteria-form fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
@@ -144,6 +143,32 @@ a { color: inherit; }
 .work-content { max-width: 60rem; width: 100%; box-sizing: border-box; padding: clamp(1.25rem, 3.2vw, 3.5rem); }
 .estimate-flow { max-width: 51rem; }
 .estimate-flow h1 { font-size: clamp(1.75rem, 3vw, 2.45rem); letter-spacing: -0.04em; }
+.project-header { margin-bottom: var(--space-6); }
+.project-header .reference-back { color: var(--color-text-muted); text-underline-offset: 0.18em; }
+.project-header-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-2); color: var(--color-text-muted); overflow-wrap: anywhere;
+}
+.project-status {
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-control);
+  background: var(--color-selection); color: var(--color-text); font-size: var(--font-size-sm); font-weight: 650;
+}
+.project-tabs {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 27rem;
+  margin-top: var(--space-6); border: 1px solid var(--color-control-border); border-radius: var(--radius-control);
+}
+.project-tabs a {
+  display: grid; min-height: 2.75rem; align-items: center; text-align: center;
+  padding-inline: var(--space-1); text-decoration: none; overflow-wrap: anywhere;
+}
+.project-tabs a + a { border-left: 1px solid var(--color-border); }
+.project-tabs a:hover, .project-tabs a[aria-current] { background: var(--color-selection); }
+.project-tabs a[aria-current] { font-weight: 750; text-decoration: underline; text-underline-offset: 0.25em; }
+.project-tabs a:focus-visible { z-index: 1; }
+.project-detail h2 { margin: 0 0 var(--space-3); font-size: clamp(1.25rem, 2.5vw, 1.65rem); line-height: 1.25; }
+.project-overview .result-banner { max-width: 44rem; }
+.project-overview .project-overview-unit { color: var(--color-text-muted); font-weight: 600; margin-top: var(--space-2); }
+.project-overview .reference-actions { margin-top: var(--space-4); }
 .flow-caption { margin: var(--space-1) 0 var(--space-6); color: var(--color-text-muted); }
 .estimate-steps { margin: 0 0 clamp(1.5rem, 4vw, 2.75rem); }
 .estimate-steps ol { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 40rem; margin: 0 auto; padding: 0; list-style: none; }

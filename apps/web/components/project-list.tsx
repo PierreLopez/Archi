@@ -3,17 +3,8 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "./project-form";
+import { projectStatuses, type ProjectStatus } from "./project-status";
 import { readProjectSearch, rememberProjectSearch } from "./session";
-
-const statuses = {
-  draft: "Brouillon",
-  in_progress: "En cours",
-  sent: "Envoyée au client",
-  accepted: "Acceptée",
-  refused: "Refusée",
-  archived: "Archivée",
-};
-type ProjectStatus = keyof typeof statuses;
 
 export type ProjectSummary = Project & {
   status: ProjectStatus;
@@ -153,7 +144,7 @@ export function ProjectList({ initialProjects, login }: {
           <select className="archi-select" aria-label={`Statut de ${project.name}`}
             value={project.status ?? "draft"} disabled={Boolean(savingStatus)}
             onChange={event => void changeStatus(project, event.target.value as ProjectStatus, event.currentTarget)}>
-            {Object.entries(statuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            {Object.entries(projectStatuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
           <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
             disabled={savingStatus === project.id}

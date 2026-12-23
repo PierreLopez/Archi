@@ -1,7 +1,7 @@
 type Step = "project" | "work" | "lots" | "estimate";
 
 const steps = [
-  { key: "project", label: "Projet", suffix: "" },
+  { key: "project", label: "Projet", suffix: "/informations" },
   { key: "work", label: "Travaux", suffix: "/travaux" },
   { key: "lots", label: "Lots", suffix: "/lots" },
   { key: "estimate", label: "Estimation", suffix: "/estimation" },

@@ -13,7 +13,7 @@ const estimated = {
 
 test("lire les montants, rechercher et retrouver le filtre au retour", async ({ page }) => {
   await page.route("**/api/projects", route => route.fulfill({ json: [estimated, draft] }));
-  await page.route(`**/api/projects/${draft.id}`, route => route.fulfill({ json: draft }));
+  await page.route(`**/api/projects/${draft.id}/overview`, route => route.fulfill({ json: { ...draft, current_estimate: null } }));
   await page.route("**/api/auth/sign-out", route => route.fulfill({ status: 204 }));
   await page.goto("/projets");
   const rows = page.getByRole("listitem");

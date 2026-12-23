@@ -23,6 +23,9 @@ const restored = { ...older, id: "4", target: "restore", created_at: "2026-12-22
 
 test("compare les budgets, honoraires et lots puis restaure une ancienne version", async ({ page }) => {
   await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/overview`, route => route.fulfill({ json: { ...project, current_estimate: {
+    budget_ht: current.budget_ht, price_per_m2_ht: "1437.50", area_m2: project.area_m2, fees_ht: current.fees_ht, fee_pending: false,
+  } } }));
   await page.route(`${api}/versions`, route => route.fulfill({ json: {
     versions: [current, older, first], before: null, current: "3", initial: "1",
   } }));
@@ -35,7 +38,7 @@ test("compare les budgets, honoraires et lots puis restaure une ancienne version
   });
 
   await page.goto(path);
-  await page.getByRole("link", { name: "Historique des estimations" }).click();
+  await page.getByRole("link", { name: "Historique", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
   const snapshots = page.getByRole("region", { name: "Versions enregistrées" });
   await expect(snapshots.getByText("Version courante")).toBeVisible();
@@ -63,7 +66,8 @@ test("compare les budgets, honoraires et lots puis restaure une ancienne version
   await expect(snapshots.getByRole("row", { name: /Restauration/ })).toContainText("Version courante");
   await expect(snapshots.getByRole("row", { name: /Initiale/ })).toBeVisible();
   await expect(snapshots.getByRole("row")).toHaveCount(5);
-  await expect(page.getByRole("link", { name: "Voir l’estimation courante" })).toHaveAttribute("href", `${path}/estimation`);
+  await expect(page.getByRole("navigation", { name: "Navigation du projet" })
+    .getByRole("link", { name: "Estimation", exact: true })).toHaveAttribute("href", `${path}/estimation`);
 });
 
 test("une version seule est consultable sans comparaison ni restauration", async ({ page }) => {

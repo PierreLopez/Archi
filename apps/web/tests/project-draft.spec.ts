@@ -32,6 +32,7 @@ test("créer un projet, sauvegarder automatiquement et reprendre le brouillon", 
     if (route.request().method() === "PUT") stored = { ...stored!, ...route.request().postDataJSON() };
     await route.fulfill({ json: stored });
   });
+  await page.route("**/api/projects/*/overview", route => route.fulfill({ json: { ...stored, current_estimate: null } }));
   await page.goto("/projets");
   await page.getByRole("link", { name: "Créer un projet" }).click();
   await fillNewProject(page);
@@ -46,6 +47,7 @@ test("créer un projet, sauvegarder automatiquement et reprendre le brouillon", 
   await page.screenshot({ path: test.info().outputPath("brouillon-projet.png") });
   await page.getByRole("link", { name: "Projets", exact: true }).click();
   await page.getByRole("link", { name: /Atelier fictif/ }).click();
+  await page.getByRole("link", { name: "Modifier le projet", exact: true }).click();
   await expect(page.getByLabel("Surface (m²)")).toHaveValue("85");
 });
 
@@ -80,7 +82,7 @@ test("un échec d’enregistrement conserve la saisie et permet de réessayer", 
     if (attempts === 1) return route.fulfill({ status: 503 });
     return route.fulfill({ json: { ...project, ...route.request().postDataJSON() } });
   });
-  await page.goto(`/projets/${project.id}`);
+  await page.goto(`/projets/${project.id}/informations`);
   const address = page.getByLabel("Adresse");
   await address.fill("Nouvelle adresse");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Enregistrement impossible.");
@@ -128,7 +130,7 @@ test("une réponse de création perdue ne duplique pas le projet et préserve la
   await page.getByLabel("Nom du projet").fill("Atelier corrigé");
   await page.getByRole("button", { name: "Suivant" }).click();
   await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
-  await expect(page.getByText(/Étape 2 sur 4 · Atelier corrigé/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Atelier corrigé" })).toBeVisible();
   expect(attempts).toBe(2);
   expect(corrected).toBe(true);
 });

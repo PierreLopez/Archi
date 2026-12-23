@@ -3,11 +3,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useAutosave } from "./autosave";
 import type { WorkCriteria } from "./work-criteria";
+import type { ProjectStatus } from "./project-status";
 
 export type ProjectFields = { name: string; address: string; property_type: string; area_m2: string };
 export type Project = Omit<ProjectFields, "area_m2"> & {
   id: string;
   area_m2: string | number;
+  status?: ProjectStatus;
   estimate?: ({ status: "draft" } & Partial<WorkCriteria>) | null;
 };
 

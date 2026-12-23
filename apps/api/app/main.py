@@ -212,13 +212,17 @@ class ProjectDetails(BaseModel):
     property_type: str = Field(min_length=1, max_length=100)
 
 
-def project_response(response: httpx.Response):
+def project_record(response: httpx.Response):
     if not response.is_success:
         raise HTTPException(503, "Projet indisponible")
     rows = response.json()
     if not rows:
         raise HTTPException(404, "Projet introuvable")
-    return private_json(rows[0])
+    return rows[0]
+
+
+def project_response(response: httpx.Response):
+    return private_json(project_record(response))
 
 
 class ProjectCreate(ProjectDetails):
@@ -252,10 +256,33 @@ def create_project(data: ProjectCreate, token: UserToken):
 
 @app.get("/api/projects/{project_id}")
 def get_project(project_id: UUID, token: UserToken):
-    return project_response(supabase_request(
+    return private_json(read_project(project_id, token))
+
+
+def read_project(project_id: UUID, token: str):
+    return project_record(supabase_request(
         "GET", "/rest/v1/projects", token,
-        params={"select": f"{PROJECT_FIELDS},estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}"},
+        params={"select": f"{PROJECT_FIELDS},status,estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}"},
     ))
+
+
+@app.get("/api/projects/{project_id}/overview")
+def project_overview(project_id: UUID, token: UserToken):
+    project = read_project(project_id, token)
+    latest = estimate_versions(project_id, token, order="id.desc", limit=1)
+    current_estimate = None
+    if latest:
+        row = latest[0]
+        result = row["result"]
+        fees = result.get("fees") or {}
+        current_estimate = {
+            "budget_ht": result["budget_ht"],
+            "price_per_m2_ht": result["price_per_m2_ht"],
+            "area_m2": str(inputs_used(row).area_m2),
+            "fees_ht": fees.get("amount_ht"),
+            "fee_pending": fees.get("decision_required", False),
+        }
+    return private_json({**project, "current_estimate": current_estimate})
 
 
 @app.put("/api/projects/{project_id}", dependencies=[Depends(same_origin)])

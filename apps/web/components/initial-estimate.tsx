@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { formatEstimateAmount as amount } from "./estimate-amount";
 import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSettings } from "./architect-fees";
 
 import { ReferenceDialog } from "./reference-detail";
@@ -32,16 +33,8 @@ type Options = {
   fee_decision?: { choice: "keep" | "automatic"; budget_ht: string };
 };
 
-const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 4 });
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
-function amount(value: string) {
-  const [whole, fraction = "00"] = value.split(".");
-  const integer = BigInt(whole);
-  return euros.formatToParts(value.startsWith("-") && !integer ? -0 : integer).map((part) =>
-    part.type === "fraction" ? fraction.padEnd(2, "0").slice(0, 2) : part.value,
-  ).join("");
-}
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
@@ -233,13 +226,16 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
   const retryCorrection = genericError && lastOptions.current.correction;
 
   return <section className="estimate-panel" aria-labelledby="estimate-title">
-    <h1 id="estimate-title">Estimation du projet</h1>
+    <h2 id="estimate-title">Estimation du projet</h2>
     <p className="flow-caption">Étape 4 sur 4 · {result?.adjusted && result.version ?
       <>Version du <time dateTime={result.version.created_at}>{dateFR.format(new Date(result.version.created_at))}</time></>
       : "Résultat provisoire"}</p>
     {busy && <p role="status">Calcul de l’estimation…</p>}
     {!result && !busy && <p>Estimation non calculée.</p>}
-    {error === "criteria_missing" && <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>}
+    {error === "criteria_missing" && <>
+      <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>
+      <a className="action" href={`/projets/${projectId}/travaux`}>Reprendre la saisie</a>
+    </>}
     {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. Saisissez un prix au m² pour ce projet.</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
     {(error === "fee_budget_changed" || error === "draft_changed") && <>

@@ -135,8 +135,8 @@ function LotRow({ lot, references, onUpdate, onRemove }: {
   </details>;
 }
 
-export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
-  projectId: string; projectName: string; login: string; onDirtyChange: (dirty: boolean) => void;
+export function WorkLots({ projectId, login, onDirtyChange }: {
+  projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
 }) {
   const endpoint = `/api/projects/${projectId}/initial-estimate`;
   const resultUrl = `/projets/${projectId}/estimation`;
@@ -250,8 +250,8 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
   }
 
   return <section className="work-lots" aria-labelledby="lots-title">
-    <h1 id="lots-title">Lots concernés</h1>
-    <p className="flow-caption">Étape 3 sur 4 · {projectName}</p>
+    <h2 id="lots-title">Lots concernés</h2>
+    <p className="flow-caption">Étape 3 sur 4</p>
     {!plan && busy && <p role="status">Chargement des lots…</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
     {error === "criteria_missing" && <p role="alert">Complétez d’abord <a href={`/projets/${projectId}/travaux`}>les critères des travaux</a>.</p>}
