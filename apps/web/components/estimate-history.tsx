@@ -58,6 +58,7 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   return <>
     <div className="settings-scroll" role="region" tabIndex={0} aria-label="Tableau des écarts" onKeyDown={event => {
       const region = event.currentTarget;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.target !== region || region.scrollWidth <= region.clientWidth) return;
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
