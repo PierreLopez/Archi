@@ -1,54 +1,59 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
 
-import { ProjectForm, type Project } from "./project-form";
+import { ProjectForm } from "./project-form";
+import { ProjectDetail, projectPaths, type ProjectRecord, type ProjectView } from "./project-detail";
 import { ProjectList, type ProjectSummary } from "./project-list";
-import { WorkCriteriaForm } from "./work-criteria";
-import { WorkLots } from "./work-lots";
-import { InitialEstimate } from "./initial-estimate";
-import { EstimateHistory } from "./estimate-history";
 import { EstimateSettings } from "./estimate-settings";
 import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
-type Loaded = { projects: ProjectSummary[] } | { project: Project } | { error: string };
+type Loaded = { projects: ProjectSummary[] } | { project: ProjectRecord } | { error: string; retryable: boolean };
 
-export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false, history = false, references, settings = false }: {
-  projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean; history?: boolean; references?: ReferenceView; settings?: boolean;
+export function Workspace({ projectId, projectView = "overview", create = false, references, settings = false }: {
+  projectId?: string; projectView?: ProjectView; create?: boolean; references?: ReferenceView; settings?: boolean;
 }) {
   const router = useRouter();
-  const [loaded, setLoaded] = useState<Loaded>();
+  const [request, setRequest] = useState<{ endpoint: string; data: Loaded }>();
   const [busy, setBusy] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
-  const [workReady, setWorkReady] = useState<boolean>();
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
-  const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
+  const endpoint = projectId ? `/api/projects/${projectId}${projectView === "overview" ? "/overview" : ""}` : "/api/projects";
+  const loaded = request?.endpoint === endpoint ? request.data : undefined;
   const referencesOpen = Boolean(references);
   const standalone = referencesOpen || settings;
-  const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : lots ? "/lots" : estimate ? "/estimation" : history ? "/historique" : ""}`)}`
+  const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${projectPaths[projectView]}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
     const controller = new AbortController();
+    function show(data: Loaded) {
+      if (!controller.signal.aborted) setRequest({ endpoint, data });
+    }
     async function read() {
       try {
         const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
+        if (controller.signal.aborted) return;
         if (response.status === 401) {
           window.location.replace(login);
           return;
         }
         if (response.status === 404) {
-          setLoaded({ error: "Projet introuvable." });
+          show({ error: "Projet introuvable.", retryable: false });
           return;
         }
         if (!response.ok) throw new Error();
         const data = await response.json();
-        setLoaded(projectId ? { project: data } : { projects: data });
+        show(projectId ? { project: data } : { projects: data });
       } catch {
-        if (!controller.signal.aborted) setLoaded({ error: "Impossible de charger les projets." });
+        show({
+          error: projectId ? "Impossible de charger le projet." : "Impossible de charger les projets.",
+          retryable: true,
+        });
       }
     }
     if (!standalone) void read();
@@ -71,7 +76,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       const result = await fetch("/api/auth/sign-out", { method: "POST" });
       if (!result.ok) throw new Error();
       announceSessionChange();
-      setLoaded(undefined);
+      setRequest(undefined);
       router.replace("/");
     } catch {
       setNotice({ text: "Déconnexion impossible. Réessayez.", error: true });
@@ -106,7 +111,8 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       {!standalone && !loaded && <p role="status">Chargement…</p>}
       {loaded && "error" in loaded && <>
         <p role="alert">{loaded.error}</p>
-        <button className="secondary" onClick={() => { setLoaded(undefined); retry(revision + 1); }}>Réessayer</button>
+        {loaded.retryable && <button className="secondary" onClick={() => { setRequest(undefined); retry(revision + 1); }}>Réessayer</button>}
+        {projectId && <p><Link href="/projets">← Retour aux projets</Link></p>}
       </>}
       {loaded && "projects" in loaded && (create
         ? <div className="estimate-flow">
@@ -116,31 +122,9 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
             <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
           </div>
         : <ProjectList initialProjects={loaded.projects} login={login} />)}
-      {loaded && "project" in loaded && <div className="estimate-flow">
-        {!history && loaded.project.estimate?.status === "draft" && <EstimateSteps
-          active={estimate ? "estimate" : lots ? "lots" : work ? "work" : "project"} projectId={loaded.project.id}
-          saving={unsaved}
-          workComplete={workReady ?? Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
-            && loaded.project.estimate.initial_condition)}
-        />}
-        {history ? <EstimateHistory projectId={loaded.project.id} name={loaded.project.name} login={login} /> : estimate ? <InitialEstimate projectId={loaded.project.id} projectArea={loaded.project.area_m2} login={login} onDirtyChange={setUnsaved} /> : lots ? (
-          <WorkLots projectId={loaded.project.id} projectName={loaded.project.name} login={login} onDirtyChange={setUnsaved} />
-        ) : work ? (
-          loaded.project.estimate?.status === "draft" ? <>
-            <h1>Décrire les travaux</h1>
-            <p className="flow-caption">Étape 2 sur 4 · {loaded.project.name}</p>
-            <WorkCriteriaForm key={loaded.project.id} projectId={loaded.project.id}
-              initial={loaded.project.estimate} login={login} onDirtyChange={setUnsaved} onSaved={setWorkReady} />
-          </> : <p role="alert">Aucun brouillon de travaux disponible.</p>
-        ) : <>
-          <h1>{loaded.project.name}</h1>
-          <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
-          {loaded.project.estimate?.status === "draft" && <p className="draft-label">Brouillon</p>}
-          <a className="reference-back" href={`/projets/${loaded.project.id}/historique`}>Historique des estimations</a>
-          <ProjectForm key={loaded.project.id} project={loaded.project} login={login}
-            onSaved={(saved) => setLoaded({ project: { ...loaded.project, ...saved } })} onDirtyChange={setUnsaved} />
-        </>}
-      </div>}
+      {loaded && "project" in loaded && <ProjectDetail key={loaded.project.id} project={loaded.project} view={projectView}
+        login={login} saving={unsaved} onDirtyChange={setUnsaved}
+        onSaved={saved => setRequest({ endpoint, data: { project: { ...loaded.project, ...saved } } })} />}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>
   </div>;

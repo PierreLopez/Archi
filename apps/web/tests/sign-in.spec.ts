@@ -50,6 +50,8 @@ test("lien direct, modification et sauvegarde", async ({ page }) => {
     signedIn = true;
     return route.fulfill({ status: 204 });
   });
+  await page.route(`**/api/projects/${project.id}/overview`, route => signedIn
+    ? route.fulfill({ json: { ...project, current_estimate: null } }) : route.fulfill({ status: 401 }));
   await page.route(`**/api/projects/${project.id}`, (route) => {
     if (!signedIn) return route.fulfill({ status: 401 });
     if (route.request().method() === "PUT") {
@@ -65,6 +67,7 @@ test("lien direct, modification et sauvegarde", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`${projectPath}$`));
   await expect(page.getByRole("heading", { name: project.name })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("projet.png") });
+  await page.getByRole("link", { name: "Modifier le projet", exact: true }).click();
   await page.getByLabel("Nom du projet").fill("Atelier modifié");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("status")).toHaveText("Projet enregistré.");

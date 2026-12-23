@@ -14,14 +14,15 @@ const blank = { status: "draft", work_type: null, finish_level: null, initial_co
 test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ page }) => {
   let draft = { ...blank };
   await page.route(endpoint, (route) => route.fulfill({ json: { ...project, estimate: draft } }));
+  await page.route(`${endpoint}/overview`, route => route.fulfill({ json: { ...project, estimate: draft, current_estimate: null } }));
   await page.route(`${endpoint}/work-criteria`, (route) => {
     expect(route.request().method()).toBe("PATCH");
     draft = { ...draft, ...route.request().postDataJSON() };
     return route.fulfill({ json: draft });
   });
   await page.goto(projectPath);
-  await page.getByRole("link", { name: "Travaux" }).click();
-  await expect(page.getByRole("heading", { name: "Décrire les travaux", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Reprendre la saisie" }).click();
+  await expect(page.getByRole("heading", { name: "Décrire les travaux", level: 2 })).toBeVisible();
   const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
   await expect(steps.locator('[aria-current="step"]')).toContainText("Travaux");
   await expect(steps.getByText("Lots", { exact: true }).locator("..")).toHaveAttribute("aria-disabled", "true");
@@ -46,7 +47,7 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
     route.fulfill({ status: 409, json: { detail: { code: "criteria_missing" } } }));
   await page.getByRole("button", { name: "Voir l’estimation" }).click();
   await expect(page).toHaveURL(/\/estimation$/);
-  await expect(page.getByRole("heading", { name: "Estimation du projet", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Estimation du projet", level: 2 })).toBeVisible();
 });
 
 test("l’échec de sauvegarde laisse les choix modifiables et permet de réessayer", async ({ page }) => {

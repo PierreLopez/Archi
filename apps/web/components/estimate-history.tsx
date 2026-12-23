@@ -69,7 +69,7 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   </>;
 }
 
-export function EstimateHistory({ projectId, name, login }: { projectId: string; name: string; login: string }) {
+export function EstimateHistory({ projectId, login }: { projectId: string; login: string }) {
   const endpoint = `/api/projects/${projectId}/versions`;
   const [history, setHistory] = useState<HistoryData>();
   const [chosen, setChosen] = useState<string[]>([]);
@@ -79,7 +79,6 @@ export function EstimateHistory({ projectId, name, login }: { projectId: string;
   const [restored, setRestored] = useState(false);
   const pending = useRef<Restore | undefined>(undefined);
   const detailTitle = useRef<HTMLHeadingElement>(null);
-  const result = `/projets/${projectId}/estimation`;
 
   const load = useCallback(async (cursor?: string, signal?: AbortSignal) => {
     setBusy(true);
@@ -160,11 +159,7 @@ export function EstimateHistory({ projectId, name, login }: { projectId: string;
   }
 
   return <section className="estimate-flow estimate-history" aria-labelledby="history-title">
-    <h1 id="history-title">Historique des estimations</h1>
-    <p className="flow-caption">{name}</p>
-    <nav className="reference-actions" aria-label="Retour au projet">
-      <a href={`/projets/${projectId}`}>← Projet</a><a href={result}>Voir l’estimation courante</a>
-    </nav>
+    <h2 id="history-title">Historique des estimations</h2>
     {busy && !history && <p role="status">Chargement…</p>}
     {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
       : error && <p role="alert">{error}</p>}
