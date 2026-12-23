@@ -30,6 +30,7 @@ const number = new Intl.NumberFormat("fr-FR");
 type CurrentEstimate = {
   budget_ht: string;
   price_per_m2_ht: string;
+  area_m2: string;
   fees_ht: string | null;
   fee_pending: boolean;
 };
@@ -41,18 +42,23 @@ function ProjectOverview({ project, workComplete, path }: {
   const result = project.current_estimate;
   return <section className="project-overview" aria-labelledby="project-overview-title">
     <h2 id="project-overview-title">{result ? "Estimation globale" : "Estimation à compléter"}</h2>
-    {result && <div className="result-banner">
-      <dl className="result-main">
-        <dt>Budget travaux HT</dt>
-        <dd className="estimate-total">{formatEstimateAmount(result.budget_ht)}</dd>
-      </dl>
-      <dl className="result-side">
-        <dt>Honoraires HT</dt>
-        <dd><strong>{result.fees_ht !== null ? formatEstimateAmount(result.fees_ht) : result.fee_pending ? "À confirmer" : "À calculer"}</strong></dd>
-        <dt className="visually-hidden">Prix au m² HT</dt>
-        <dd className="project-overview-unit">{formatEstimateAmount(result.price_per_m2_ht)}/m² HT</dd>
-      </dl>
-    </div>}
+    {result && <>
+      <div className="result-banner">
+        <dl className="result-main">
+          <dt>Budget travaux HT</dt>
+          <dd className="estimate-total">{formatEstimateAmount(result.budget_ht)}</dd>
+        </dl>
+        <dl className="result-side">
+          <dt>Honoraires HT</dt>
+          <dd><strong>{result.fee_pending ? "À confirmer" : result.fees_ht !== null ? formatEstimateAmount(result.fees_ht) : "À calculer"}</strong></dd>
+          <dt className="visually-hidden">Prix au m² HT</dt>
+          <dd className="project-overview-unit">{formatEstimateAmount(result.price_per_m2_ht)}/m² HT</dd>
+        </dl>
+      </div>
+      {Number(result.area_m2) !== Number(project.area_m2) && (
+        <p className="source-note">Estimation calculée sur {number.format(Number(result.area_m2))} m².</p>
+      )}
+    </>}
     <div className="reference-actions">
       <a className="action" href={path + (result || workComplete ? projectPaths.estimate : projectPaths.work)}>
         {result ? "Modifier l’estimation" : "Reprendre la saisie"}

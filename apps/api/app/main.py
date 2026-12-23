@@ -272,11 +272,13 @@ def project_overview(project_id: UUID, token: UserToken):
     latest = estimate_versions(project_id, token, order="id.desc", limit=1)
     current_estimate = None
     if latest:
-        result = latest[0]["result"]
+        row = latest[0]
+        result = row["result"]
         fees = result.get("fees") or {}
         current_estimate = {
             "budget_ht": result["budget_ht"],
             "price_per_m2_ht": result["price_per_m2_ht"],
+            "area_m2": str(inputs_used(row).area_m2),
             "fees_ht": fees.get("amount_ht"),
             "fee_pending": fees.get("decision_required", False),
         }

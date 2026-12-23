@@ -24,7 +24,7 @@ const restored = { ...older, id: "4", target: "restore", created_at: "2026-12-22
 test("compare les budgets, honoraires et lots puis restaure une ancienne version", async ({ page }) => {
   await page.route(api, route => route.fulfill({ json: project }));
   await page.route(`${api}/overview`, route => route.fulfill({ json: { ...project, current_estimate: {
-    budget_ht: current.budget_ht, price_per_m2_ht: "1437.50", fees_ht: current.fees_ht, fee_pending: false,
+    budget_ht: current.budget_ht, price_per_m2_ht: "1437.50", area_m2: project.area_m2, fees_ht: current.fees_ht, fee_pending: false,
   } } }));
   await page.route(`${api}/versions`, route => route.fulfill({ json: {
     versions: [current, older, first], before: null, current: "3", initial: "1",

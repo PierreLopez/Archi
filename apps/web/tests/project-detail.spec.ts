@@ -11,7 +11,7 @@ const project = {
 };
 const api = `**/api/projects/${project.id}`;
 const path = `/projets/${project.id}`;
-const estimate = { budget_ht: "100800.50", price_per_m2_ht: "1256.08", fees_ht: "0.00", fee_pending: false };
+const estimate = { budget_ht: "100800.50", price_per_m2_ht: "1256.08", area_m2: "80", fees_ht: "0.00", fee_pending: false };
 const version = { id: "1", created_at: "2026-12-22T11:00:00Z", budget_ht: estimate.budget_ht, target: null, comment: "" };
 
 test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à son historique", async ({ page }) => {
@@ -53,6 +53,7 @@ test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à 
   await expect(overview).toContainText(/100\s800,50\s€/);
   await expect(overview).toContainText(/0,00\s€/);
   await expect(overview).toContainText(/1\s256,08\s€\/m² HT/);
+  await expect(overview.getByText("Estimation calculée sur 80 m².")).toBeVisible();
   await expect(overview.locator("input, select, textarea")).toHaveCount(0);
   expect(calculations).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);

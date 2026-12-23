@@ -26,6 +26,7 @@ def test_overview_reads_the_latest_recorded_amounts_without_recalculating(settin
     assert overview.json()["current_estimate"] == {
         "budget_ht": result["budget_ht"],
         "price_per_m2_ht": result["price_per_m2_ht"],
+        "area_m2": "80",
         "fees_ht": "0.00",
         "fee_pending": False,
     }
@@ -40,7 +41,7 @@ def test_overview_reports_a_pending_fee_after_a_budget_change(settings_store):
     second = calculate(api, {"manual_price": "1400"})
     assert first.status_code == second.status_code == 200
     assert api.get(OVERVIEW, headers=HEADERS).json()["current_estimate"] == {
-        "budget_ht": "112000.00", "price_per_m2_ht": "1400.00", "fees_ht": None, "fee_pending": True,
+        "budget_ht": "112000.00", "price_per_m2_ht": "1400.00", "area_m2": "80", "fees_ht": None, "fee_pending": True,
     }
 
 

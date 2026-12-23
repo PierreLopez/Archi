@@ -57,6 +57,9 @@ def test_restore_copies_snapshot_and_keeps_project_surface_and_old_versions(sett
     assert current["price_per_m2_ht"] == older["price_per_m2_ht"]
     assert current["lots"] == older["lots"] and current["fees"] == older["fees"]
     assert current["calculation_inputs"]["area_m2"] == "80" and project["area_m2"] == "100"
+    overview = api.get(f"{PROJECT_API}/overview", headers=HEADERS).json()
+    assert overview["area_m2"] == "100" and overview["current_estimate"]["area_m2"] == "80"
+    assert overview["current_estimate"]["budget_ht"] == older["budget_ht"]
     assert current["initial"]["id"] == first["version"]["id"]
     edited = calculate(api, {"correction": version_edit(current, target="budget", amount_ht="24000")}).json()
     assert edited["price_per_m2_ht"] == "300.00"
