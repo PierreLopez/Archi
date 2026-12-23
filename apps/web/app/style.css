@@ -327,3 +327,23 @@ a { color: inherit; }
   .sidebar .brand { margin-right: auto; }
   .workspace-nav { flex-direction: row; flex-wrap: wrap; order: 2; width: 100%; }
 }
+
+.settings-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0; }
+.settings-tabs button[aria-pressed="true"] { background: var(--color-selection); border-color: var(--color-accent); font-weight: 700; }
+.settings-work { max-width: 24rem; }
+.settings-scroll { max-width: 100%; overflow-x: auto; }
+.settings-table { width: 100%; border-collapse: collapse; }
+.settings-table caption { text-align: left; font-weight: 700; padding-bottom: var(--space-2); }
+.settings-table th, .settings-table td { border: 1px solid var(--color-border); padding: var(--space-2); text-align: left; }
+.settings-table thead { background: var(--color-selection); }
+.settings-table td input { min-width: 4.5rem; }
+.settings-remove { min-width: 2rem; padding-inline: var(--space-2); }
+.settings-complement { display: grid; align-content: center; gap: var(--space-1); }
+.settings-total { display: flex; gap: var(--space-2); margin: 0; }
+.settings-total[data-valid="false"] { color: var(--color-accent); }
+.settings-history { margin-top: var(--space-4); }
+.settings-history li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+@media (max-width: 700px) {
+  .settings-table th, .settings-table td { padding: var(--space-1); }
+  .settings-table td input { padding-inline: var(--space-1); }
+}

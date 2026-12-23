@@ -9,7 +9,7 @@
 | 3, 4, 5 | [Parcours](parcours-estimation.png), étape 4 | Budget dominant, prix au m², honoraires et répartition |
 | 6 | [Parcours](parcours-estimation.png), étape 3 et [écrans de travail](ecrans-travail.png), haut gauche | Lots repliables, postes et totaux |
 | 7 | [Écrans de travail](ecrans-travail.png), haut droite | Cartes de références et tableaux de coûts |
-| 8 | [Écrans de travail](ecrans-travail.png), bas gauche | Onglets de réglages et tableaux éditables |
+| 8 | [Écrans de travail](ecrans-travail.png), bas gauche | Onglets prix, honoraires, comparables et lots, tableaux éditables et historique en lecture seule |
 | 13 | [Écrans de travail](ecrans-travail.png), bas droite | Historique, dates, statuts et comparaison |
 | 11, 12, 9, 10 | [Parcours](parcours-estimation.png) et [écrans de travail](ecrans-travail.png) | Réutiliser la navigation, les champs, les tableaux et les boutons. Ces écrans ont besoin d’une composition adaptée à leurs critères propres. |
 
