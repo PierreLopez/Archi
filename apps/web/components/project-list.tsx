@@ -36,6 +36,7 @@ export function ProjectList({ initialProjects, login }: {
   const [deleteError, setDeleteError] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const createLink = useRef<HTMLAnchorElement>(null);
   const statusFocus = useRef<HTMLSelectElement>(null);
@@ -101,8 +102,8 @@ export function ProjectList({ initialProjects, login }: {
       }
       // The project may already be gone if a previous response was lost.
       if (!response.ok && response.status !== 404) throw new Error();
-      dialog.current?.close();
       focusAfterDeletion.current = true;
+      dialog.current?.close();
       setProjects(rows => rows.filter(row => row.id !== target.id));
       setNotice({ text: "Projet supprimé." });
     } catch {
@@ -148,7 +149,12 @@ export function ProjectList({ initialProjects, login }: {
           </select>
           <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
             disabled={savingStatus === project.id}
-            onClick={() => { setTarget(project); setDeleteError(false); dialog.current?.showModal(); }}>
+            onClick={event => {
+              deleteTrigger.current = event.currentTarget;
+              setTarget(project);
+              setDeleteError(false);
+              dialog.current?.showModal();
+            }}>
             Supprimer
           </button>
         </div>
@@ -156,7 +162,12 @@ export function ProjectList({ initialProjects, login }: {
     </ul>}
     <dialog ref={dialog} className="reference-dialog project-delete-dialog" aria-labelledby="delete-project-title"
       aria-describedby="delete-project-desc" onCancel={event => { if (deleting) event.preventDefault(); }}
-      onClose={() => setTarget(undefined)}>
+      onClose={() => {
+        const trigger = deleteTrigger.current;
+        if (trigger?.isConnected && !focusAfterDeletion.current) trigger.focus();
+        deleteTrigger.current = null;
+        setTarget(undefined);
+      }}>
       <h2 id="delete-project-title">Supprimer le projet ?</h2>
       <p id="delete-project-desc">« {target?.name} » et tout son historique seront supprimés définitivement.</p>
       {deleteError && <p role="alert">Impossible de supprimer le projet. Réessayez.</p>}
