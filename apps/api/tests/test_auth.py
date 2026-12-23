@@ -20,7 +20,7 @@ def test_sign_in_cookie_reload_and_sign_out(api, monkeypatch):
         seen.append((method, path, token))
         if path.endswith("grant_type=password"):
             return httpx.Response(200, json={"access_token": "private-token", "expires_in": 600})
-        if path == "/rest/v1/projects":
+        if path == "/rest/v1/rpc/list_projects":
             return httpx.Response(200, json=[])
         return httpx.Response(200, json={"id": "test-user"})
 
@@ -32,7 +32,7 @@ def test_sign_in_cookie_reload_and_sign_out(api, monkeypatch):
         part.strip().lower() for part in response.headers["Set-Cookie"].split(";")
     }
     assert api.get("/api/projects").json() == []
-    assert ("GET", "/rest/v1/projects", "private-token") in seen
+    assert ("GET", "/rest/v1/rpc/list_projects", "private-token") in seen
     assert api.post("/api/auth/sign-out").status_code == 204
     assert ("POST", "/auth/v1/logout?scope=local", "private-token") in seen
     assert api.get("/api/projects").status_code == 401

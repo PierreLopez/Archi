@@ -1,0 +1,116 @@
+import { expect, test } from "@playwright/test";
+
+const draft = {
+  id: "11111111-1111-1111-1111-111111111111", name: "Maison des Érables", address: "12 rue des Jardins, 75000 Paris",
+  area_m2: "80.25", property_type: "Maison", status: "draft", updated_at: "2026-12-21T11:00:00Z",
+  budget_ht: null, fees_ht: null,
+};
+const estimated = {
+  ...draft, id: "22222222-2222-2222-2222-222222222222", name: "Atelier de la Verrière",
+  address: "8 rue des Verriers, 94160 Saint-Mandé", area_m2: "130", status: "in_progress",
+  budget_ht: "185500.50", fees_ht: "0.00", updated_at: "2026-12-22T11:00:00Z",
+};
+
+test("lire les montants, rechercher et retrouver le filtre au retour", async ({ page }) => {
+  await page.route("**/api/projects", route => route.fulfill({ json: [estimated, draft] }));
+  await page.route(`**/api/projects/${draft.id}`, route => route.fulfill({ json: draft }));
+  await page.goto("/projets");
+  const rows = page.getByRole("listitem");
+  await expect(rows.first()).toContainText(estimated.name);
+  await expect(rows.first()).toContainText(estimated.address);
+  await expect(rows.first()).toContainText("130 m²");
+  await expect(rows.first()).toContainText(/185\s500,50\s€ HT/);
+  await expect(rows.first()).toContainText(/0,00\s€ HT/);
+  await expect(rows.first()).toContainText("22 déc. 2026");
+  await expect(rows.last().getByText("Non calculé", { exact: true })).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: test.info().outputPath("projets.png"), fullPage: true });
+
+  const search = page.getByRole("searchbox", { name: "Rechercher un projet" });
+  await search.fill("erables");
+  await expect(rows).toHaveCount(1);
+  await rows.first().getByRole("link", { name: draft.name }).click();
+  await expect(page.getByRole("heading", { name: draft.name })).toBeVisible();
+  await page.getByRole("link", { name: "Projets", exact: true }).click();
+  await expect(search).toHaveValue("erables");
+  await page.reload();
+  await expect(search).toHaveValue("erables");
+  await search.fill("absent");
+  await expect(page.getByRole("status")).toHaveText("Aucun projet trouvé.");
+  await page.screenshot({ path: test.info().outputPath("projets-recherche-vide.png") });
+  await page.getByRole("button", { name: "Effacer la recherche" }).click();
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(2);
+});
+
+test("récupérer après une erreur de chargement et créer un premier projet", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/projects", route => route.fulfill(++requests === 1 ? { status: 503 } : { json: [] }));
+  await page.goto("/projets");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Impossible de charger les projets.");
+  await page.screenshot({ path: test.info().outputPath("projets-erreur.png") });
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByText("Aucun projet enregistré.")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("projets-vides.png") });
+  await page.getByRole("link", { name: "Créer un projet" }).click();
+  await expect(page.getByRole("heading", { name: "Nouvelle estimation" })).toBeVisible();
+});
+
+test("modifier le statut, signaler un échec et conserver le statut après rechargement", async ({ page }) => {
+  let project = draft;
+  let attempts = 0;
+  await page.route("**/api/projects", route => route.fulfill({ json: project.status === "draft" ? [estimated, project] : [project, estimated] }));
+  await page.route(`**/api/projects/${draft.id}/status`, route => {
+    expect(route.request().method()).toBe("PATCH");
+    const change = route.request().postDataJSON();
+    expect(change).toEqual({ status: "sent" });
+    if (++attempts === 1) return route.fulfill({ status: 503 });
+    const updated_at = "2026-12-23T11:00:00Z";
+    project = { ...project, ...change, updated_at };
+    return route.fulfill({ json: { ...change, updated_at } });
+  });
+  await page.goto("/projets");
+  const status = page.getByLabel(`Statut de ${draft.name}`);
+  await expect(status.locator("option")).toHaveText(["Brouillon", "En cours", "Envoyée au client", "Acceptée", "Refusée", "Archivée"]);
+  await status.focus();
+  await status.selectOption("sent");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Impossible de modifier le statut");
+  await expect(status).toHaveValue("draft");
+  await expect(status).toBeFocused();
+  await status.selectOption("sent");
+  await expect(page.getByRole("status")).toHaveText("Statut enregistré.");
+  await expect(page.getByRole("listitem").first()).toContainText(draft.name);
+  await expect(status).toHaveValue("sent");
+  await page.reload();
+  await expect(status).toHaveValue("sent");
+});
+
+test("annuler au clavier, puis confirmer une suppression avec nouvelle tentative", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/api/projects", route => route.fulfill({ json: attempts === 2 ? [] : [draft] }));
+  await page.route(`**/api/projects/${draft.id}`, route => {
+    expect(route.request().method()).toBe("DELETE");
+    return route.fulfill({ status: ++attempts === 1 ? 503 : 204 });
+  });
+  await page.goto("/projets");
+  const remove = page.getByRole("button", { name: `Supprimer ${draft.name}` });
+  const dialog = page.getByRole("dialog");
+  await remove.click();
+  await expect(dialog.getByRole("button", { name: "Annuler" })).toBeFocused();
+  await expect(dialog).toContainText(draft.name);
+  await page.screenshot({ path: test.info().outputPath("projets-suppression.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(remove).toBeFocused();
+  expect(attempts).toBe(0);
+
+  await remove.click();
+  await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Impossible de supprimer le projet.");
+  await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("status")).toHaveText("Projet supprimé.");
+  await expect(page.getByRole("link", { name: "Créer un projet" })).toBeFocused();
+  await page.reload();
+  await expect(page.getByText("Aucun projet enregistré.")).toBeVisible();
+});

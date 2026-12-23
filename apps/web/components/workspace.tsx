@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
 
 import { ProjectForm, type Project } from "./project-form";
+import { ProjectList, projectQuery, type ProjectSummary } from "./project-list";
 import { WorkCriteriaForm } from "./work-criteria";
 import { WorkLots } from "./work-lots";
 import { InitialEstimate } from "./initial-estimate";
@@ -13,11 +13,11 @@ import { EstimateHistory } from "./estimate-history";
 import { EstimateSettings } from "./estimate-settings";
 import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
-const number = new Intl.NumberFormat("fr-FR");
-type Loaded = { projects: Project[] } | { project: Project } | { error: string };
+type Loaded = { projects: ProjectSummary[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false, history = false, references, settings = false }: {
+export function Workspace({ projectId, projectSearch = "", create = false, work = false, lots = false, estimate = false, history = false, references, settings = false }: {
   projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean; history?: boolean; references?: ReferenceView; settings?: boolean;
+  projectSearch?: string;
 }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
@@ -85,8 +85,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       <span className="brand">Archi</span>
       <nav className="workspace-nav" aria-label="Navigation principale">
         {/* A document navigation lets the browser warn if autosave hasn't finished. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/projets" className="project-nav" data-section-active={!standalone || undefined}
+        <a href={`/projets${projectQuery(projectSearch)}`} className="project-nav" data-section-active={!standalone || undefined}
           aria-current={projectId || create || standalone ? undefined : "page"}>
           <span className="folder-icon" aria-hidden="true" />Projets
         </a>
@@ -104,8 +103,6 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
       {!standalone && !projectId && !create && <h1>Projets</h1>}
-      {!projectId && !create && loaded && "projects" in loaded &&
-        <Link className="action" href="/projets/nouveau">Nouveau projet</Link>}
       {!standalone && !loaded && <p role="status">Chargement…</p>}
       {loaded && "error" in loaded && <>
         <p role="alert">{loaded.error}</p>
@@ -118,13 +115,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
             <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
             <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
           </div>
-        : loaded.projects.length ? <ul className="project-list">
-            {loaded.projects.map((project) => <li key={project.id}>
-              <Link href={`/projets/${project.id}`}><strong>{project.name}</strong>
-                <span>{project.address} · {number.format(Number(project.area_m2))} m²</span>
-              </Link>
-            </li>)}
-          </ul> : <p>Aucun projet enregistré.</p>)}
+        : <ProjectList initialProjects={loaded.projects} initialSearch={projectSearch} login={login} />)}
       {loaded && "project" in loaded && <div className="estimate-flow">
         {!history && loaded.project.estimate?.status === "draft" && <EstimateSteps
           active={estimate ? "estimate" : lots ? "lots" : work ? "work" : "project"} projectId={loaded.project.id}

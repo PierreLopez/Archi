@@ -198,10 +198,7 @@ def private_json(data):
 
 @app.get("/api/projects")
 def projects(token: UserToken):
-    response = supabase_request(
-        "GET", "/rest/v1/projects", token,
-        params={"select": PROJECT_FIELDS, "order": "created_at.desc,id.desc", "limit": 100},
-    )
+    response = supabase_request("GET", "/rest/v1/rpc/list_projects", token)
     if not response.is_success:
         raise HTTPException(503, "Projets indisponibles")
     return private_json(response.json())
@@ -268,6 +265,33 @@ def update_project(project_id: UUID, data: ProjectDetails, token: UserToken):
         params={"select": PROJECT_FIELDS, "id": f"eq.{project_id}"},
         json=data.model_dump(mode="json"),
     ))
+
+
+class ProjectStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["draft", "in_progress", "sent", "accepted", "refused", "archived"]
+
+
+@app.patch("/api/projects/{project_id}/status", dependencies=[Depends(same_origin)])
+def update_project_status(project_id: UUID, data: ProjectStatusUpdate, token: UserToken):
+    return project_response(supabase_request(
+        "PATCH", "/rest/v1/projects", token, prefer="return=representation",
+        params={"select": "status,updated_at", "id": f"eq.{project_id}"},
+        json=data.model_dump(),
+    ))
+
+
+@app.delete("/api/projects/{project_id}", dependencies=[Depends(same_origin)], status_code=204)
+def delete_project(project_id: UUID, token: UserToken):
+    result = supabase_request(
+        "DELETE", "/rest/v1/projects", token, prefer="return=representation",
+        params={"select": "id", "id": f"eq.{project_id}"},
+    )
+    if not result.is_success:
+        raise HTTPException(503, "Suppression indisponible")
+    if not result.json():
+        raise HTTPException(404, "Projet introuvable")
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 class WorkCriteriaUpdate(BaseModel):

@@ -1,0 +1,165 @@
+"use client";
+
+import Link from "next/link";
+import { useRef, useState } from "react";
+import type { Project } from "./project-form";
+
+const statuses = {
+  draft: "Brouillon",
+  in_progress: "En cours",
+  sent: "Envoyée au client",
+  accepted: "Acceptée",
+  refused: "Refusée",
+  archived: "Archivée",
+};
+type ProjectStatus = keyof typeof statuses;
+
+export type ProjectSummary = Project & {
+  status: ProjectStatus;
+  updated_at: string;
+  budget_ht: string | null;
+  fees_ht: string | null;
+};
+
+const number = new Intl.NumberFormat("fr-FR");
+const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "Europe/Paris" });
+
+function amount(value: string | null | undefined) {
+  return value == null ? <span className="project-empty-amount">Non calculé</span> : money.format(value as `${number}`) + " HT";
+}
+
+function searchable(value: string) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
+}
+
+export function projectQuery(value: string) {
+  return value ? `?${new URLSearchParams({ q: value })}` : "";
+}
+
+export function ProjectList({ initialProjects, initialSearch, login }: {
+  initialProjects: ProjectSummary[]; initialSearch: string; login: string;
+}) {
+  const [projects, setProjects] = useState(initialProjects);
+  const [search, setSearch] = useState(initialSearch);
+  const [target, setTarget] = useState<ProjectSummary>();
+  const [savingStatus, setSavingStatus] = useState<string>();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const createLink = useRef<HTMLAnchorElement>(null);
+  const filter = searchable(search.trim());
+  const visible = projects.filter(project => searchable(project.name).includes(filter));
+
+  function changeSearch(value: string) {
+    setSearch(value);
+    window.history.replaceState(null, "", `/projets${projectQuery(value)}`);
+  }
+
+  async function changeStatus(project: ProjectSummary, status: ProjectStatus, select: HTMLSelectElement) {
+    if (savingStatus || status === project.status) return;
+    setSavingStatus(project.id);
+    setNotice({ text: "Enregistrement du statut…" });
+    try {
+      const response = await fetch(`/api/projects/${project.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (response.status === 401) {
+        window.location.replace(login);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const saved: Pick<ProjectSummary, "status" | "updated_at"> = await response.json();
+      setProjects(rows => [{ ...project, ...saved }, ...rows.filter(row => row.id !== project.id)]);
+      setNotice({ text: "Statut enregistré." });
+    } catch {
+      setNotice({ text: "Impossible de modifier le statut. Réessayez.", error: true });
+    } finally {
+      setSavingStatus(undefined);
+      requestAnimationFrame(() => { if (document.activeElement === document.body) select.focus(); });
+    }
+  }
+
+  async function removeProject() {
+    if (!target || deleting) return;
+    setDeleting(true);
+    setDeleteError(false);
+    try {
+      const response = await fetch(`/api/projects/${target.id}`, { method: "DELETE" });
+      if (response.status === 401) {
+        window.location.replace(login);
+        return;
+      }
+      // The project may already be gone if a previous response was lost.
+      if (!response.ok && response.status !== 404) throw new Error();
+      setProjects(rows => rows.filter(row => row.id !== target.id));
+      dialog.current?.close();
+      setNotice({ text: "Projet supprimé." });
+      requestAnimationFrame(() => (searchInput.current ?? createLink.current)?.focus());
+    } catch {
+      setDeleteError(true);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return <>
+    <div className="project-toolbar">
+      {(projects.length > 0 || search) && <label>
+        Rechercher un projet
+        <input ref={searchInput} type="search" value={search} maxLength={200} placeholder="Nom du projet"
+          onChange={event => changeSearch(event.target.value)} />
+      </label>}
+      <Link ref={createLink} className="action" href="/projets/nouveau">Créer un projet</Link>
+    </div>
+    {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    {projects.length === 0 ? <p>Aucun projet enregistré.</p> : visible.length === 0 ? <>
+      <p role="status">Aucun projet trouvé.</p>
+      <button type="button" className="secondary" onClick={() => { changeSearch(""); searchInput.current?.focus(); }}>
+        Effacer la recherche
+      </button>
+    </> : <ul className="project-list">
+      {visible.map(project => <li className="project-list-row" key={project.id}>
+        <div className="project-identity">
+          <Link href={`/projets/${project.id}${projectQuery(search)}`}>{project.name}</Link>
+          <span>{project.address}</span>
+        </div>
+        <dl className="project-facts">
+          <div><dt>Surface</dt><dd>{number.format(Number(project.area_m2))} m²</dd></div>
+          <div><dt>Budget retenu</dt><dd>{amount(project.budget_ht)}</dd></div>
+          <div><dt>Honoraires</dt><dd>{amount(project.fees_ht)}</dd></div>
+          <div><dt>Modifié le</dt><dd>{project.updated_at
+            ? <time dateTime={project.updated_at}>{date.format(new Date(project.updated_at))}</time> : "—"}</dd></div>
+        </dl>
+        <div className="project-row-actions">
+          <select className="archi-select" aria-label={`Statut de ${project.name}`}
+            value={project.status ?? "draft"} disabled={Boolean(savingStatus)}
+            onChange={event => void changeStatus(project, event.target.value as ProjectStatus, event.currentTarget)}>
+            {Object.entries(statuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+          <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
+            onClick={() => { setTarget(project); setDeleteError(false); dialog.current?.showModal(); }}>
+            Supprimer
+          </button>
+        </div>
+      </li>)}
+    </ul>}
+    <dialog ref={dialog} className="reference-dialog project-delete-dialog" aria-labelledby="delete-project-title"
+      aria-describedby="delete-project-desc" onCancel={event => { if (deleting) event.preventDefault(); }}
+      onClose={() => setTarget(undefined)}>
+      <h2 id="delete-project-title">Supprimer le projet ?</h2>
+      <p id="delete-project-desc">« {target?.name} » et tout son historique seront supprimés définitivement.</p>
+      {deleteError && <p role="alert">Impossible de supprimer le projet. Réessayez.</p>}
+      <div className="reference-actions">
+        <button type="button" className="secondary" disabled={deleting} onClick={() => dialog.current?.close()}>Annuler</button>
+        <button type="button" disabled={deleting} onClick={() => void removeProject()}>
+          {deleting ? "Suppression…" : "Supprimer définitivement"}
+        </button>
+      </div>
+    </dialog>
+  </>;
+}

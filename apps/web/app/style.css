@@ -31,9 +31,48 @@ a { color: inherit; }
 .sidebar a { display: inline-block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); }
 .sidebar a[aria-current] { background: var(--color-selection); font-weight: 650; }
 .work-content { max-width: 62rem; padding: clamp(1rem, 5vw, 4rem); }
-.project-list { list-style: none; padding: 0; margin-top: var(--space-6); }
-.project-list a { display: grid; gap: var(--space-1); padding: var(--space-4); border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
-.project-list span { color: var(--color-text-muted); }
+.project-toolbar {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: var(--space-3); margin-block: var(--space-6);
+}
+.project-toolbar label { flex: 1 1 15rem; max-width: 24rem; }
+.project-toolbar .action { margin: 0; }
+.project-list { list-style: none; padding: 0; margin: var(--space-4) 0; }
+.project-list-row {
+  display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr) auto;
+  gap: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-border);
+  border-radius: var(--radius-control); background: var(--color-surface); overflow-wrap: anywhere;
+}
+.project-list-row + .project-list-row { margin-top: var(--space-2); }
+.project-identity { display: grid; gap: var(--space-1); }
+.project-identity a { width: fit-content; font-weight: 700; text-underline-offset: 0.18em; }
+.project-identity span, .project-facts dt, .project-empty-amount, .project-delete { color: var(--color-text-muted); }
+.project-identity span, .project-facts dt, .project-empty-amount { font-size: var(--font-size-sm); }
+.project-facts {
+  display: grid; grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.35fr) minmax(0, 1.25fr) minmax(0, 1.05fr);
+  gap: var(--space-2);
+  margin: 0; font-variant-numeric: tabular-nums;
+}
+.project-facts dd { margin: var(--space-1) 0 0; font-weight: 600; }
+.project-facts .project-empty-amount { font-weight: 400; }
+.project-row-actions { display: flex; align-items: flex-end; gap: var(--space-1); flex-direction: column; }
+.project-row-actions .archi-select { width: 10.25rem; font-size: var(--font-size-sm); }
+.project-delete { background: transparent; padding: var(--space-1) var(--space-2); font-size: var(--font-size-sm); }
+.project-delete:hover { color: var(--color-error); background: var(--color-selection); }
+.project-delete-dialog { max-width: 27rem; overflow-wrap: anywhere; }
+.project-delete-dialog h2 { margin-top: 0; }
+.project-delete-dialog .reference-actions { justify-content: flex-end; margin-bottom: 0; }
+
+@media (max-width: 65rem) {
+  .project-list-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .project-facts { grid-row: 2; grid-column: 1 / -1; }
+}
+@media (max-width: 36rem) {
+  .project-list-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .project-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .project-row-actions { flex-direction: row; align-items: center; justify-content: space-between; }
+  .project-delete { min-height: 2.75rem; }
+}
 .project-form { max-width: 34rem; }
 
 @media (max-width: 42rem) {
