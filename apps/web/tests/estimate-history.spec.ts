@@ -1,0 +1,79 @@
+import { expect, test } from "@playwright/test";
+
+const projectId = "11111111-1111-1111-1111-111111111111";
+const api = `**/api/projects/${projectId}`;
+const path = `/projets/${projectId}`;
+const project = {
+  id: projectId, name: "Atelier de démonstration", address: "Rue fictive", area_m2: "80", property_type: "Appartement",
+  estimate: { status: "draft", work_type: "full_renovation", finish_level: "standard", initial_condition: "fair" },
+};
+const first = {
+  id: "1", created_at: "2026-12-22T09:00:00Z", budget_ht: "96000.00", target: null, comment: "",
+  fees_ht: null, fee_pending: false, area_m2: "80", lots: [],
+};
+const older = {
+  ...first, id: "2", target: "lots", budget_ht: "110000.00", comment: "Premiers devis", fees_ht: "14300.00",
+  created_at: "2026-12-22T10:00:00Z", lots: [{ key: "electricity", name: "Électricité", amount_ht: "12000.00" }],
+};
+const current = {
+  ...older, id: "3", budget_ht: "115000.00", fees_ht: "14950.00", comment: "Devis ajustés",
+  created_at: "2026-12-22T11:00:00Z", lots: [{ key: "plumbing", name: "Plomberie", amount_ht: "16000.00" }],
+};
+const restored = { ...older, id: "4", target: "restore", created_at: "2026-12-22T12:00:00Z" };
+
+test("compare les budgets, honoraires et lots puis restaure une ancienne version", async ({ page }) => {
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/versions`, route => route.fulfill({ json: {
+    versions: [current, older, first], before: null, current: "3", initial: "1",
+  } }));
+  for (const version of [current, older, first]) {
+    await page.route(`${api}/versions/${version.id}`, route => route.fulfill({ json: version }));
+  }
+  await page.route(`${api}/versions/restore`, route => {
+    expect(route.request().postDataJSON()).toMatchObject({ version_id: "2", base_version_id: "3" });
+    return route.fulfill({ json: { version: restored } });
+  });
+
+  await page.goto(path);
+  await page.getByRole("link", { name: "Historique des estimations" }).click();
+  await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
+  const snapshots = page.getByRole("region", { name: "Versions enregistrées" });
+  await expect(snapshots.getByText("Version courante")).toBeVisible();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("historique.png") });
+  await snapshots.getByRole("checkbox").nth(0).check();
+  await snapshots.getByRole("checkbox").nth(1).check();
+  await page.getByRole("button", { name: "Comparer les versions" }).click();
+  const compare = page.getByRole("region", { name: "Comparaison des versions" });
+  await expect(compare.getByRole("row", { name: /Budget travaux/ })).toContainText(/\+5\s000,00/);
+  await expect(compare.getByRole("row", { name: /Honoraires/ })).toContainText(/\+650,00/);
+  await expect(compare.getByRole("row", { name: /Électricité/ })).toContainText(/−12\s000,00/);
+  await expect(compare.getByRole("row", { name: /Plomberie/ })).toContainText(/\+16\s000,00/);
+  await expect(compare.getByText("Premiers devis")).toBeVisible();
+  await expect(compare.getByText("Devis ajustés")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("comparaison.png") });
+
+  await snapshots.getByRole("button", { name: "Voir", exact: true }).nth(1).click();
+  await expect(page.getByText("Premiers devis")).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Restaurer cette version" }).click();
+  await expect(page.getByRole("status")).toHaveText("Estimation restaurée dans une nouvelle version.");
+  await expect(snapshots.getByRole("row", { name: /Restauration/ })).toContainText("Version courante");
+  await expect(snapshots.getByRole("row", { name: /Initiale/ })).toBeVisible();
+  await expect(snapshots.getByRole("row")).toHaveCount(5);
+  await expect(page.getByRole("link", { name: "Voir l’estimation courante" })).toHaveAttribute("href", `${path}/estimation`);
+});
+
+test("une version seule est consultable sans comparaison ni restauration", async ({ page }) => {
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/versions`, route => route.fulfill({ json: {
+    versions: [first], before: null, current: "1", initial: "1",
+  } }));
+  await page.route(`${api}/versions/1`, route => route.fulfill({ json: first }));
+  await page.goto(`${path}/historique`);
+  await expect(page.getByText("Deux versions sont nécessaires pour comparer les estimations.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Comparer les versions" })).toBeDisabled();
+  await page.getByRole("button", { name: "Voir", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Version du/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restaurer cette version" })).toHaveCount(0);
+});

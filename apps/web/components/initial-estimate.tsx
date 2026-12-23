@@ -21,6 +21,7 @@ type Result = {
   lot_options?: { key: string; name: string; amount_ht: string }[];
   lots?: { key: string; name: string; amount_ht: string; mode?: "total" | "items" }[];
   lot_conflict?: string | null;
+  calculation_inputs?: { area_m2: string };
   rule_version?: { source: "default" | "personal"; revision: number };
 };
 type Options = {
@@ -283,6 +284,9 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
         <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
+      {result.calculation_inputs && <p className="source-note">
+        Surface utilisée pour cette version · {new Intl.NumberFormat("fr-FR").format(Number(result.calculation_inputs.area_m2))} m²
+      </p>}
       {result.initial && result.difference_ht != null && (result.adjusted || Number(result.difference_ht) !== 0) && (
         <dl className="result-tax">
           <div><dt>{result.initial.source === "manual" ? "Estimation initiale" : "Estimation automatique initiale"}</dt>
@@ -332,6 +336,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
             onCancel={() => { setCorrecting(false); setCorrectionDirty(false); setChangedSinceRequest(true); }} />
         </section>}
         <CorrectionHistory key={result.version.id} current={result.version.id} projectId={projectId} amount={amount} />
+        <a className="reference-back" href={`/projets/${projectId}/historique`}>Voir toutes les versions</a>
       </>}
       {fees && !fees.decision_required && <details className="estimate-sources fee-details">
         <summary>Ajuster les honoraires</summary>
