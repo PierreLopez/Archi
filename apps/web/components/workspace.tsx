@@ -9,13 +9,14 @@ import { ProjectForm, type Project } from "./project-form";
 import { WorkCriteriaForm } from "./work-criteria";
 import { WorkLots } from "./work-lots";
 import { InitialEstimate } from "./initial-estimate";
+import { EstimateSettings } from "./estimate-settings";
 import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
 const number = new Intl.NumberFormat("fr-FR");
 type Loaded = { projects: Project[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false, references }: {
-  projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean; references?: ReferenceView;
+export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false, references, settings = false }: {
+  projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean; references?: ReferenceView; settings?: boolean;
 }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
@@ -26,7 +27,8 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}` : "/api/projects";
   const referencesOpen = Boolean(references);
-  const login = references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : lots ? "/lots" : estimate ? "/estimation" : ""}`)}`
+  const standalone = referencesOpen || settings;
+  const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${work ? "/travaux" : lots ? "/lots" : estimate ? "/estimation" : ""}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
@@ -49,7 +51,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
         if (!controller.signal.aborted) setLoaded({ error: "Impossible de charger les projets." });
       }
     }
-    if (!referencesOpen) void read();
+    if (!standalone) void read();
     function restore(event: PageTransitionEvent) {
       if (event.persisted) window.location.reload();
     }
@@ -60,7 +62,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       stopObserving();
       window.removeEventListener("pageshow", restore);
     };
-  }, [endpoint, login, projectId, referencesOpen, revision]);
+  }, [endpoint, login, projectId, standalone, revision]);
 
   async function signOut() {
     if (unsaved && !window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) return;
@@ -83,8 +85,8 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
       <nav className="workspace-nav" aria-label="Navigation principale">
         {/* A document navigation lets the browser warn if autosave hasn't finished. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/projets" className="project-nav" data-section-active={!referencesOpen || undefined}
-          aria-current={projectId || create || referencesOpen ? undefined : "page"}>
+        <a href="/projets" className="project-nav" data-section-active={!standalone || undefined}
+          aria-current={projectId || create || standalone ? undefined : "page"}>
           <span className="folder-icon" aria-hidden="true" />Projets
         </a>
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -92,15 +94,18 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
           aria-current={referencesOpen ? "page" : undefined}>
           <span className="reference-icon" aria-hidden="true" />Références
         </a>
+        <a href="/parametres" className="project-nav" data-section-active={settings || undefined}
+          aria-current={settings ? "page" : undefined}>Paramètres</a>
       </nav>
       <button className="secondary" disabled={busy} onClick={signOut}>Se déconnecter</button>
     </aside>
     <main className="work-content">
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
-      {!references && !projectId && !create && <h1>Projets</h1>}
+      {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
+      {!standalone && !projectId && !create && <h1>Projets</h1>}
       {!projectId && !create && loaded && "projects" in loaded &&
         <Link className="action" href="/projets/nouveau">Nouveau projet</Link>}
-      {!references && !loaded && <p role="status">Chargement…</p>}
+      {!standalone && !loaded && <p role="status">Chargement…</p>}
       {loaded && "error" in loaded && <>
         <p role="alert">{loaded.error}</p>
         <button className="secondary" onClick={() => { setLoaded(undefined); retry(revision + 1); }}>Réessayer</button>

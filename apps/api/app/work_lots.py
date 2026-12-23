@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .corrections import Lot, LotRule, adjusted_budget, distribute
 from .estimation import Comparable, Criteria, Reference, Rules, SimilarityWeights, ZERO, cents, comparable_for, project_location
 
+from .lot_catalogue import MERGED_LOT_KEYS
+
 AllocationConflict = Literal["references_exceed_budget", "no_residual_weight"]
 
 
@@ -43,6 +45,34 @@ class LotSheet(BaseModel):
         return self
 
 
+def lot_comparable(criteria: Criteria, reference: Reference, key: str, rules: Rules, location: tuple[str, str, str]):
+    current = reference.lot_costs.get(key)
+    if current and any(value is not None for value in current.model_dump().values()):
+        return comparable_for(criteria, reference.model_copy(update=current.model_dump()), rules.weights, location)
+    if key not in MERGED_LOT_KEYS:
+        return None
+
+    # A legacy subset does not price the entire combined lot. Reuse an old
+    # reference only if it contains a usable cost for both component lots.
+    parts = []
+    for legacy_key in MERGED_LOT_KEYS[key]:
+        costs = reference.lot_costs.get(legacy_key)
+        if costs is None:
+            return None
+        comparable = comparable_for(criteria, reference.model_copy(update=costs.model_dump()), rules.weights, location)
+        if comparable is None:
+            return None
+        parts.append(comparable)
+
+    amounts = sum(part.cost_ht for part in parts)
+    source_order = ("final", "quotes", "retained")
+    sources = sorted({part.source for part in parts}, key=source_order.index)
+    return parts[0].model_copy(update={
+        "cost_ht": amounts, "price_per_m2_ht": amounts / parts[0].area_m2,
+        "source": sources[-1], "combined_sources": sources if len(sources) > 1 else None,
+    })
+
+
 def propose_lots(
     criteria: Criteria, budget: Decimal, weights: list[LotRule], rules: Rules, references: list[Reference],
 ) -> LotPlan:
@@ -51,9 +81,7 @@ def propose_lots(
     sources = {}
     for rule in weights:
         costs = (
-            comparable_for(criteria, ref.model_copy(update=ref.lot_costs[rule.key].model_dump()),
-                           rules.weights, location)
-            for ref in references if rule.key in ref.lot_costs
+            lot_comparable(criteria, ref, rule.key, rules, location) for ref in references
         )
         selected = sorted(
             (row for row in costs if row and row.score > ZERO and row.score >= rules.minimum_score),

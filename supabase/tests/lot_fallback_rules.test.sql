@@ -3,8 +3,8 @@ select plan(5);
 
 select is(
   (select jsonb_array_length(rules -> 'lot_fallback') from public.default_rules where id = 1),
-  9,
-  'The fallback catalogue contains nine ordered lots'
+  26,
+  'The fallback catalogue contains 26 ordered lots'
 );
 
 select results_eq(

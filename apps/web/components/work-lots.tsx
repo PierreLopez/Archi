@@ -5,10 +5,12 @@ import type { Fees } from "./architect-fees";
 
 type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string };
 type Lot = { key: string; name: string; amount_ht: string; mode?: "total" | "items"; items?: Item[] };
-type Reference = { id: string; name: string; date: string | null; source: "final" | "quotes" | "retained" };
+type Source = "final" | "quotes" | "retained";
+type Reference = { id: string; name: string; date: string | null; source: Source; combined_sources?: Source[] | null };
 type Plan = {
   version: { id: string }; budget_ht: string; lot_options: Lot[];
   lot_conflict: "references_exceed_budget" | "no_residual_weight" | null;
+  lot_catalog?: { key: string; name: string }[];
   lot_references: Record<string, Reference[]>; fees?: Fees; lots?: Lot[]; lot_plan_initialized?: boolean;
 };
 type Sheet = { request_id: string; base_version_id: string; lots: Lot[]; comment: string };
@@ -126,7 +128,7 @@ function LotRow({ lot, references, onUpdate, onRemove }: {
       </label>}
       {references.length > 0 && <ul className="lot-references">
         {references.slice(0, 3).map(reference => <li key={reference.id}>{reference.name}
-          {reference.date && ` · ${dateFR.format(new Date(reference.date + "T00:00:00Z"))}`} · {sources[reference.source]}</li>)}
+          {reference.date && ` · ${dateFR.format(new Date(reference.date + "T00:00:00Z"))}`} · {(reference.combined_sources ?? [reference.source]).map(source => sources[source]).join(" + ")}</li>)}
       </ul>}
       <button type="button" className="secondary" onClick={onRemove} aria-label={`Retirer le lot ${lot.name}`}>Retirer le lot</button>
     </div>
@@ -211,9 +213,13 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
 
   function addLot() {
     if (!name.trim() || lots.length >= 60) return;
-    const known = plan?.lot_options.find(lot => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr"));
-    if (known && lots.some(lot => known.key === lot.key)) return;
-    update([...lots, known ?? { key: crypto.randomUUID(), name: name.trim(), amount_ht: "0", mode: "total", items: [] }]);
+    const matches = (lot: { name: string }) => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr");
+    const proposed = plan?.lot_options.find(matches);
+    const known = proposed ?? plan?.lot_catalog?.find(matches);
+    if (lots.some(lot => matches(lot) || known?.key === lot.key)) return;
+    update([...lots, proposed ?? {
+      key: known?.key ?? crypto.randomUUID(), name: known?.name ?? name.trim(), amount_ht: "0", mode: "total", items: [],
+    }]);
     setName("");
     setAdding(false);
   }
@@ -291,8 +297,13 @@ export function WorkLots({ projectId, projectName, login, onDirtyChange }: {
         </div>
         {lots.length === 0 && <p>Aucun lot.</p>}
         {adding ? <div className="add-lot">
-          <label>Nom du lot<input maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
-          <button type="button" onClick={addLot} disabled={!name.trim()}>Ajouter</button>
+          <label>Nom du lot<input list="standard-lots" maxLength={120} value={name}
+            onChange={event => setName(event.target.value)} /></label>
+          <datalist id="standard-lots">
+            {plan.lot_catalog?.filter(candidate => !lots.some(lot => lot.key === candidate.key)).map(lot =>
+              <option key={lot.key} value={lot.name} />)}
+          </datalist>
+          <button type="button" onClick={addLot} disabled={!name.trim() || lots.some(lot => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr"))}>Ajouter</button>
           <button type="button" className="secondary" onClick={() => { setAdding(false); setName(""); }}>Annuler</button>
         </div> : <button className="secondary" type="button" disabled={lots.length >= 60} onClick={() => setAdding(true)}>Ajouter un lot</button>}
         <dl className="lot-budget" aria-live="polite">

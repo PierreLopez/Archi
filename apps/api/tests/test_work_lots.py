@@ -121,3 +121,23 @@ def test_a_global_correction_preserves_unchanged_details_and_versions_changed_on
     restored = post({"lot_sheet": edit(changed["version"]["id"], changed["lots"])}).json()
     assert restored["budget_ht"] == "210.00"
     assert restored["lots"][0]["items"][0]["name"] == "Installation"
+
+
+def test_combined_catalogue_lot_uses_only_complete_legacy_costs_with_provenance():
+    weights = [
+        LotRule(key="building_services", name="CVC, plomberie", weights={KIND: ".4"}),
+        WEIGHTS[0].model_copy(update={"weights": {KIND: D(".6")}}),
+    ]
+    refs = [
+        reference("complete", "80", {"plumbing": {"final_ht": "3000"}, "hvac": {"quotes_ht": "1400"}}),
+        reference("incomplete", "80", {"plumbing": {"final_ht": "1200"}}),
+    ]
+    result = propose_lots(CRITERIA, D("10000"), weights, VALUES, refs)
+    assert [lot.amount_ht for lot in result.lots] == [D("4400.00"), D("5600.00")]
+    used, = result.references["building_services"]
+    assert used.id == "complete" and used.combined_sources == ["final", "quotes"]
+    current = reference("new", "80", refs[0].model_dump()["lot_costs"] |
+                        {"building_services": {"final_ht": "5000"}})
+    direct = propose_lots(CRITERIA, D("10000"), weights, VALUES, [current])
+    assert direct.lots[0].amount_ht == D("5000.00")
+    assert direct.references["building_services"][0].combined_sources is None

@@ -21,10 +21,13 @@ type Result = {
   lot_options?: { key: string; name: string; amount_ht: string }[];
   lots?: { key: string; name: string; amount_ht: string; mode?: "total" | "items" }[];
   lot_conflict?: string | null;
+  rule_version?: { source: "default" | "personal"; revision: number };
 };
 type Options = {
   manual_price?: string; vat_rate?: string; use_grid?: boolean; fee_settings?: FeeSettings;
   correction?: Correction;
+  recalculate?: { request_id: string; base_version_id: string };
+  promote_tariff?: boolean;
   fee_decision?: { choice: "keep" | "automatic"; budget_ht: string };
 };
 
@@ -62,7 +65,9 @@ function ComparableRows({ items, onReference }: { items: Comparable[]; onReferen
   </ul>;
 }
 
-function EstimateSources({ result, onReference }: { result: Result; onReference: (id: string) => void }) {
+function EstimateSources({ result, onReference, onRecalculate, disabled }: {
+  result: Result; onReference: (id: string) => void; onRecalculate?: () => void; disabled: boolean;
+}) {
   const count = result.comparables.length;
   return <details className="estimate-sources">
     <summary>Sources du calcul</summary>
@@ -88,6 +93,9 @@ function EstimateSources({ result, onReference }: { result: Result; onReference:
       </tbody>
     </table>
     {result.source === "grid" && <p className="source-note">Aucun comparable exploitable</p>}
+    {result.rule_version && <p className="source-note">
+      Règles {result.rule_version.source === "default" ? "par défaut" : "personnelles"} · Version {result.rule_version.revision}
+    </p>}
     {count > 0 && <details className="source-references">
       <summary>{count} {count === 1 ? "chantier retenu" : "chantiers retenus"}</summary>
       <ComparableRows items={result.comparables.slice(0, 3)} onReference={onReference} />
@@ -96,6 +104,8 @@ function EstimateSources({ result, onReference }: { result: Result; onReference:
         <ComparableRows items={result.comparables.slice(3)} onReference={onReference} />
       </details>}
     </details>}
+    {onRecalculate && <button className="secondary" type="button" disabled={disabled}
+      onClick={onRecalculate}>Recalculer avec les règles actuelles</button>}
   </details>;
 }
 
@@ -113,6 +123,8 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
   const [manual, setManual] = useState(false);
+  const [promote, setPromote] = useState(false);
+  const [tariffNotice, setTariffNotice] = useState<{ state: "saved" | "conflict" | "retry"; id: string; price: string }>();
   const [vat, setVat] = useState("");
   const [vatChanged, setVatChanged] = useState(false);
   const [price, setPrice] = useState("");
@@ -133,6 +145,18 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
     return () => window.removeEventListener("beforeunload", protect);
   }, [dirty, onDirtyChange]);
 
+  const promoteTariff = useCallback(async (id: string, price: string) => {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/tariff-rule`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version_id: id, price }),
+      });
+      const payload = response.ok ? undefined : await response.json().catch(() => undefined);
+      setTariffNotice({ id, price, state: response.ok ? "saved" : payload?.detail?.code === "tariff_exists" ? "conflict" : "retry" });
+    } catch {
+      setTariffNotice({ id, price, state: "retry" });
+    }
+  }, [projectId]);
+
   const calculate = useCallback(async (options: Options = {}, signal?: AbortSignal) => {
     lastOptions.current = options;
     setChangedSinceRequest(false);
@@ -142,7 +166,11 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
       const response = await fetch(`/api/projects/${projectId}/initial-estimate`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Archi-Versions": "true" },
-        body: JSON.stringify(options),
+        body: JSON.stringify({
+          manual_price: options.manual_price, vat_rate: options.vat_rate, use_grid: options.use_grid,
+          fee_settings: options.fee_settings, fee_decision: options.fee_decision,
+          correction: options.correction, recalculate: options.recalculate,
+        }),
         signal,
       });
       if (response.status === 401) {
@@ -158,6 +186,10 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
       }
       const data: Result = await response.json();
       setResult(data);
+      if (options.promote_tariff && options.manual_price && data.version) {
+        setPromote(false);
+        await promoteTariff(data.version.id, options.manual_price);
+      }
       if (options.fee_settings) setFeeDirty(false);
       if (options.correction) {
         setCorrectionDirty(false);
@@ -175,7 +207,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
     } finally {
       if (!signal?.aborted) setBusy(false);
     }
-  }, [projectId]);
+  }, [projectId, promoteTariff]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -190,6 +222,7 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
       vat_rate: !vatChanged || vat === "" ? undefined : (Number(vat) / 100).toFixed(6),
       manual_price: manual && price !== "" && (!result?.adjusted || price !== result.source_unit_price) ? price : undefined,
       use_grid: !manual && result?.source === "manual",
+      promote_tariff: manual && promote && price !== "" ? true : undefined,
     };
     void calculate(options);
   }
@@ -311,8 +344,17 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
           onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
           onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
       </details>}
-      <EstimateSources result={result} onReference={setReference} />
+      <EstimateSources result={result} onReference={setReference} disabled={dirty || busy}
+        onRecalculate={result.version ? () => {
+          if (result.version && window.confirm("Créer une nouvelle version avec les règles actuelles ? Les ajustements précédents seront conservés dans les versions précédentes.")) {
+            void calculate({ recalculate: { request_id: crypto.randomUUID(), base_version_id: result.version.id } });
+          }
+        } : undefined} />
     </>}
+    {tariffNotice?.state === "saved" && <p role="status">Tarif enregistré dans vos règles.</p>}
+    {tariffNotice?.state === "conflict" && <p role="alert">Un tarif existe déjà pour cette combinaison. Vérifiez vos paramètres.</p>}
+    {tariffNotice?.state === "retry" && <p role="alert">L’estimation est enregistrée. Le tarif reste à ajouter aux paramètres.{" "}
+      <button className="secondary" type="button" onClick={() => { void promoteTariff(tariffNotice.id, tariffNotice.price); }}>Réessayer l’ajout</button></p>}
     {reference && <ReferenceDialog id={reference} login={login} onClose={() => setReference(undefined)} />}
     {(result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
       open={error === "tariff_missing" ? true : undefined}>
@@ -322,6 +364,11 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
         Utiliser un tarif manuel pour ce projet</label>
       {manual && <label>Prix manuel (€/m² HT)<input type="number" inputMode="decimal" step="0.01" min="0"
         disabled={busy || correctionDirty} value={price} onChange={(e) => { setPrice(e.target.value); setWorkDirty(true); setChangedSinceRequest(true); }} required /></label>}
+      {manual && error === "tariff_missing" && <label className="inline-choice">
+        <input type="checkbox" checked={promote} disabled={busy} onChange={event => {
+          setPromote(event.target.checked); setChangedSinceRequest(true);
+        }} /> Enregistrer ce prix dans mes règles
+      </label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
         disabled={busy || correctionDirty} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); setChangedSinceRequest(true); }} placeholder="Taux par défaut" /></label>
       {feeDirty && <p className="fee-hint">Enregistrez ou annulez les modifications d’honoraires avant de changer le budget.</p>}

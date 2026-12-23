@@ -15,23 +15,19 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 
+from .lot_catalogue import LEGACY_LOT_NAMES, LOT_NAMES
 from .estimation import Area, Condition, FinishLevel, Price, ReferenceCosts, WorkType, normalise
 
 MAX_IMPORT_BYTES = 3 * 1024 * 1024
 MAX_IMPORT_ROWS = 250
-LOT_NAMES = {
-    "demolition": "Dépose et démolition", "structure": "Gros œuvre et structure",
-    "partitions": "Cloisons et plafonds", "electricity": "Électricité", "plumbing": "Plomberie et sanitaires",
-    "hvac": "Chauffage et ventilation", "joinery": "Menuiseries et cuisine",
-    "flooring": "Sols et revêtements", "paint": "Peinture et finitions",
-}
+ALL_LOT_NAMES = LOT_NAMES | LEGACY_LOT_NAMES
 COLUMNS = {
     "nom": "name", "date": "completed_on", "surface_m2": "area_m2", "commune": "municipality",
     "departement": "department", "region": "region", "travaux": "work_type", "gamme": "finish_level",
     "etat_initial": "initial_condition", "budget_initial_ht": "initial_ht", "budget_retenu_ht": "retained_ht",
     "devis_ht": "quotes_ht", "cout_final_ht": "final_ht",
 }
-LOT_COLUMNS = {f"{lot}_{column}": (lot, field) for lot in LOT_NAMES for column, field in COLUMNS.items()
+LOT_COLUMNS = {f"{lot}_{column}": (lot, field) for lot in ALL_LOT_NAMES for column, field in COLUMNS.items()
                if field in {"retained_ht", "quotes_ht", "final_ht"}}
 FIELD_COLUMNS = {field: column for column, field in COLUMNS.items()}
 FIELD_COLUMNS.update({f"lot_costs.{lot}.{field}": column for column, (lot, field) in LOT_COLUMNS.items()})
@@ -60,12 +56,12 @@ class ReferenceInput(ReferenceCosts):
     department: Location | None = None
     region: Location | None = None
     initial_ht: Price | None = None
-    lot_costs: dict[str, ReferenceCosts] = Field(default_factory=dict, max_length=len(LOT_NAMES))
+    lot_costs: dict[str, ReferenceCosts] = Field(default_factory=dict, max_length=len(ALL_LOT_NAMES))
 
     @field_validator("lot_costs")
     @classmethod
     def validate_lots(cls, value):
-        if not value.keys() <= LOT_NAMES.keys():
+        if not value.keys() <= ALL_LOT_NAMES.keys():
             raise ValueError("Lot inconnu")
         return {key: costs for key, costs in value.items() if any(
             amount is not None for amount in costs.model_dump().values()
@@ -113,7 +109,7 @@ def reference_record(reference: ReferenceInput, user_id: str) -> dict:
 
 def csv_template() -> str:
     output = StringIO()
-    csv.writer(output, delimiter=";").writerow([*COLUMNS, *LOT_COLUMNS])
+    csv.writer(output, delimiter=";").writerow([*COLUMNS, *(column for column, (lot, _) in LOT_COLUMNS.items() if lot in LOT_NAMES)])
     return "\ufeff" + output.getvalue()
 
 

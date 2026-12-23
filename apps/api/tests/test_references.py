@@ -125,6 +125,11 @@ def test_invalid_files_and_template_do_not_write_references(library):
     template = client.get("/api/references/template", headers=HEADERS)
     assert template.status_code == 200 and template.text.startswith("\ufeffnom;")
     assert "electricity_cout_final_ht" in template.text
+    assert "shell_cout_final_ht" in template.text and "cleaning_cout_final_ht" in template.text
+    assert "structure_cout_final_ht" not in template.text
+    catalog = client.get("/api/references/catalog", headers=HEADERS).json()
+    assert len(catalog) == 26 and list(catalog.values())[0] == "Curage"
+    assert catalog["building_services"] == "CVC, plomberie" and catalog["cleaning"] == "Nettoyage"
     for format, contents in [("csv", b"first;unrecognized\na;b"), ("xlsx", b"invalid archive")]:
         result = client.post(f"/api/references/import?format={format}", content=contents, headers=HEADERS)
         assert result.status_code == 422
