@@ -60,7 +60,9 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await expect(page.getByRole("heading", { name: "Lots concernés" })).toBeVisible();
   await expect(page.locator("summary").filter({ hasText: "Électricité" })).toBeVisible();
   await page.screenshot({ fullPage: true, path: test.info().outputPath("lots.png") });
-  await page.locator("summary").filter({ hasText: "Électricité" }).click();
+  const electricity = page.locator("summary").filter({ hasText: "Électricité" });
+  if (test.info().project.use.hasTouch) await electricity.tap();
+  else await electricity.click();
   await expect(page.getByText(/Chantier de référence.*Coût final/)).toBeVisible();
   await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("950");
   await page.getByRole("combobox", { name: "Mode de saisie" }).selectOption("items");
@@ -88,6 +90,43 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.getByRole("heading", { name: "Répartition par lot" })).toBeVisible();
   await expect(page.locator(".estimate-total")).toContainText(/850,00/);
+});
+
+test("les postes et leurs totaux restent lisibles avec des montants longs et du zoom", async ({ page, browserName }) => {
+  const mobile = test.info().project.use.hasTouch;
+  const longName = "Dépose des équipements et remise en état des menuiseries extérieures";
+  const detailed = { ...sheet[0], mode: "items", items: [{
+    id: "33333333-3333-4333-8333-333333333333", name: longName, unit: "mètre linéaire",
+    quantity: "999999999.999", unit_price_ht: "999999999999.99",
+  }] };
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: {
+    ...plan, lot_options: [detailed], lot_references: {},
+  } }));
+  if (mobile) await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`${path}/lots`);
+  const summary = page.locator("summary").filter({ hasText: "Électricité" });
+  if (mobile && browserName === "chromium") {
+    const zoom = await page.context().newCDPSession(page);
+    await zoom.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+    await expect.poll(() => page.evaluate(() => window.visualViewport?.scale)).toBe(2);
+    await zoom.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+    await zoom.detach();
+  }
+  if (mobile) {
+    await page.evaluate(() => { document.documentElement.style.fontSize = "20px"; });
+    await summary.tap();
+  } else {
+    await summary.press("Enter");
+  }
+  const item = page.getByRole("group", { name: "Poste 1" });
+  await expect(item.getByLabel("Poste", { exact: true })).toHaveValue(longName);
+  const del = item.getByRole("button", { name: "Supprimer le poste 1" });
+  const box = await del.boundingBox();
+  const viewport = page.viewportSize()!.width;
+  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("postes-montants-longs.png") });
 });
 
 test("une répartition conflictuelle demande un changement avant validation", async ({ page }) => {

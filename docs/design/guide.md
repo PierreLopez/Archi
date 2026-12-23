@@ -12,6 +12,7 @@
 | 8 | [Écrans de travail](ecrans-travail.png), bas gauche | Onglets prix, honoraires, comparables et lots, tableaux éditables et historique en lecture seule |
 | 13 | [Écrans de travail](ecrans-travail.png), bas droite | Historique, dates, statuts et comparaison |
 | 14, 15 | [Parcours](parcours-estimation.png) et [écrans de travail](ecrans-travail.png) | Navigation latérale, onglets du projet et hiérarchie du budget dans l’aperçu |
+| 16 | [Parcours](parcours-estimation.png) et [écrans de travail](ecrans-travail.png) | Contrôles tactiles, postes sur plusieurs lignes, montants lisibles et défilement limité aux tableaux larges |
 | 11, 12, 9, 10 | [Parcours](parcours-estimation.png) et [écrans de travail](ecrans-travail.png) | Réutiliser la navigation, les champs, les tableaux et les boutons. Ces écrans ont besoin d’une composition adaptée à leurs critères propres. |
 
 Les images présentent des données illustratives. Utiliser les choix et les calculs des US. Le nom du produit est Archi. Les plages de budget et les taux visibles sur les images ne définissent pas les règles métier. Le résultat principal affiche un montant unique.
@@ -43,6 +44,7 @@ Les valeurs de [tokens.css](tokens.css) sont une interprétation initiale des ma
 - Cartes de choix avec icône, libellé et sélection perceptible au clavier et sans dépendre de la couleur.
 - Tableaux avec en-têtes distincts, montants alignés à droite et totaux mis en évidence.
 - Afficher les états vide, chargement, erreur et sauvegarde. Signaler une sauvegarde échouée et permettre une nouvelle tentative.
+- Sur petit écran, conserver des champs de saisie d’au moins 16 px et des zones tactiles confortables. Dans l’historique, raccourcir les dates visibles tout en conservant l’horodatage complet. Le tableau de comparaison défile dans sa propre zone, accessible au clavier.
 
 ## Vérification
 

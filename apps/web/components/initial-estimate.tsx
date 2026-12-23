@@ -38,7 +38,9 @@ const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
-function ComparableRows({ items, onReference }: { items: Comparable[]; onReference: (id: string) => void }) {
+type OpenReference = (id: string, link: HTMLAnchorElement) => void;
+
+function ComparableRows({ items, onReference }: { items: Comparable[]; onReference: OpenReference }) {
   return <ul className="comparable-list">
     {items.map((item) => <li key={item.id}>
       <div>
@@ -46,7 +48,7 @@ function ComparableRows({ items, onReference }: { items: Comparable[]; onReferen
           <a className="comparable-link" href={`/references/${item.id}`} onClick={event => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
             event.preventDefault();
-            onReference(item.id);
+            onReference(item.id, event.currentTarget);
           }}>{item.name}</a> : item.name}</strong>
         <small>{item.date ? dateFR.format(new Date(item.date + "T00:00:00Z")) : "Date inconnue"} · {sources[item.source]}</small>
         {item.missing.length > 0 && <small>Critères incomplets</small>}
@@ -60,7 +62,7 @@ function ComparableRows({ items, onReference }: { items: Comparable[]; onReferen
 }
 
 function EstimateSources({ result, onReference, onRecalculate, disabled }: {
-  result: Result; onReference: (id: string) => void; onRecalculate?: () => void; disabled: boolean;
+  result: Result; onReference: OpenReference; onRecalculate?: () => void; disabled: boolean;
 }) {
   const count = result.comparables.length;
   return <details className="estimate-sources">
@@ -114,6 +116,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
 }) {
   const [result, setResult] = useState<Result>();
   const [reference, setReference] = useState<string>();
+  const referenceLink = useRef<HTMLAnchorElement>(null);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(true);
   const [manual, setManual] = useState(false);
@@ -347,7 +350,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
           onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
           onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
       </details>}
-      <EstimateSources result={result} onReference={setReference} disabled={dirty || busy}
+      <EstimateSources result={result} onReference={(id, link) => { referenceLink.current = link; setReference(id); }} disabled={dirty || busy}
         onRecalculate={result.version ? () => {
           if (result.version && window.confirm("Créer une nouvelle version avec les règles actuelles ? Les ajustements précédents seront conservés dans les versions précédentes.")) {
             void calculate({ recalculate: { request_id: crypto.randomUUID(), base_version_id: result.version.id } });
@@ -358,7 +361,11 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
     {tariffNotice?.state === "conflict" && <p role="alert">Un tarif existe déjà pour cette combinaison. Vérifiez vos paramètres.</p>}
     {tariffNotice?.state === "retry" && <p role="alert">L’estimation est enregistrée. Le tarif reste à ajouter aux paramètres.{" "}
       <button className="secondary" type="button" onClick={() => { void promoteTariff(tariffNotice.id, tariffNotice.price); }}>Réessayer l’ajout</button></p>}
-    {reference && <ReferenceDialog id={reference} login={login} onClose={() => setReference(undefined)} />}
+    {reference && <ReferenceDialog id={reference} login={login} onClose={() => {
+      setReference(undefined);
+      referenceLink.current?.focus();
+      referenceLink.current = null;
+    }} />}
     {(result || error === "tariff_missing") && <details className="estimate-sources work-price-details"
       open={error === "tariff_missing" ? true : undefined}>
       <summary>Tarif travaux et TVA</summary>

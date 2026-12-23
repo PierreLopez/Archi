@@ -24,7 +24,7 @@ async function openNavigation(page: Page) {
   await expect(navigation(page)).toBeVisible();
 }
 
-test("naviguer au clavier entre les sections et identifier la section active", async ({ page }) => {
+test("naviguer au clavier entre les sections et identifier la section active", async ({ page, browserName }) => {
   await page.route("**/api/projects", route => route.fulfill({ json: [] }));
   await page.route("**/api/references?page=1", route => route.fulfill({ json: { references: [], next: null } }));
   await page.route("**/api/settings/rules", route => route.fulfill({ status: 503 }));
@@ -44,7 +44,7 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   await expect(projects).toHaveAttribute("aria-current", "page");
   await page.screenshot({ path: test.info().outputPath("navigation-projets.png") });
   if (mobile) {
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
     await expect(projects).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(toggle).toBeFocused();

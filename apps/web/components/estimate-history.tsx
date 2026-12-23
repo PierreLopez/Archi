@@ -11,6 +11,7 @@ type HistoryData = { versions: Version[]; before: string | null; current: string
 type Restore = { version_id: string; base_version_id: string; request_id: string };
 
 const dates = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "medium" });
+const compactDates = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
 const euros = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", signDisplay: "negative" });
 const labels: Record<string, string> = {
   budget: "Correction du budget", unit_price: "Correction du prix au m²", lot: "Correction d’un lot",
@@ -33,6 +34,14 @@ const dateLabel = (version: Version) => dates.format(new Date(version.created_at
 const amount = (value: string | null) => value === null ? "—" : money(pennies(value));
 const feeLabel = (version: Detail) => version.fee_pending ? "À confirmer" : amount(version.fees_ht);
 
+function VersionDate({ version }: { version: Version }) {
+  const full = dateLabel(version);
+  return <time dateTime={version.created_at} title={full} aria-label={full}>
+    <span className="history-date-full">{full}</span>
+    <span className="history-date-compact">{compactDates.format(new Date(version.created_at))}</span>
+  </time>;
+}
+
 function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   const lots = new Map(newer.lots.map(lot => [lot.key, lot]));
   const before = new Map(older.lots.map(lot => [lot.key, lot]));
@@ -47,11 +56,17 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   }
 
   return <>
-    <div className="settings-scroll" role="region" tabIndex={0} aria-label="Comparaison des versions">
+    <div className="settings-scroll" role="region" tabIndex={0} aria-label="Tableau des écarts" onKeyDown={event => {
+      const region = event.currentTarget;
+      if (event.target !== region || region.scrollWidth <= region.clientWidth) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      region.scrollBy(event.key === "ArrowRight" ? 64 : -64, 0);
+    }}>
       <table className="settings-table history-comparison">
         <thead><tr><th scope="col">Montants HT</th>
-          <th scope="col">Avant<time dateTime={older.created_at}>{dateLabel(older)}</time></th>
-          <th scope="col">Après<time dateTime={newer.created_at}>{dateLabel(newer)}</time></th><th scope="col">Écart</th>
+          <th scope="col">Avant<VersionDate version={older} /></th>
+          <th scope="col">Après<VersionDate version={newer} /></th><th scope="col">Écart</th>
         </tr></thead>
         <tbody>
           {line("Budget travaux", older.budget_ht, newer.budget_ht)}
@@ -177,11 +192,13 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
             const status = row.id === history.initial ? "Initiale" : labels[row.target ?? ""] ?? "Version enregistrée";
             const checked = chosen.includes(row.id);
             return <tr key={row.id}>
-              <td><input type="checkbox" checked={checked}
-                aria-label={`Comparer ${status.toLowerCase()} du ${dateLabel(row)}`}
-                disabled={busy || (!checked && chosen.length === 2) || history.versions.length < 2}
-                onChange={() => setChosen(selected => checked ? selected.filter(id => id !== row.id) : [...selected, row.id])} /></td>
-              <th scope="row"><strong>{status}</strong><time dateTime={row.created_at}>{dateLabel(row)}</time>
+              <td><label className="history-select">
+                <input type="checkbox" checked={checked}
+                  aria-label={`Comparer ${status.toLowerCase()} du ${dateLabel(row)}`}
+                  disabled={busy || (!checked && chosen.length === 2) || history.versions.length < 2}
+                  onChange={() => setChosen(selected => checked ? selected.filter(id => id !== row.id) : [...selected, row.id])} />
+              </label></td>
+              <th scope="row"><strong>{status}</strong><VersionDate version={row} />
                 {row.id === history.current && <small className="history-current">Version courante</small>}
               </th>
               <td>{amount(row.budget_ht)}</td>
