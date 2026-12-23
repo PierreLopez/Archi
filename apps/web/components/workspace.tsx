@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
 
 import { ProjectForm, type Project } from "./project-form";
-import { ProjectList, projectQuery, type ProjectSummary } from "./project-list";
+import { ProjectList, type ProjectSummary } from "./project-list";
 import { WorkCriteriaForm } from "./work-criteria";
 import { WorkLots } from "./work-lots";
 import { InitialEstimate } from "./initial-estimate";
@@ -15,9 +15,8 @@ import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
 type Loaded = { projects: ProjectSummary[] } | { project: Project } | { error: string };
 
-export function Workspace({ projectId, projectSearch = "", create = false, work = false, lots = false, estimate = false, history = false, references, settings = false }: {
+export function Workspace({ projectId, create = false, work = false, lots = false, estimate = false, history = false, references, settings = false }: {
   projectId?: string; create?: boolean; work?: boolean; lots?: boolean; estimate?: boolean; history?: boolean; references?: ReferenceView; settings?: boolean;
-  projectSearch?: string;
 }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded>();
@@ -85,7 +84,8 @@ export function Workspace({ projectId, projectSearch = "", create = false, work 
       <span className="brand">Archi</span>
       <nav className="workspace-nav" aria-label="Navigation principale">
         {/* A document navigation lets the browser warn if autosave hasn't finished. */}
-        <a href={`/projets${projectQuery(projectSearch)}`} className="project-nav" data-section-active={!standalone || undefined}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/projets" className="project-nav" data-section-active={!standalone || undefined}
           aria-current={projectId || create || standalone ? undefined : "page"}>
           <span className="folder-icon" aria-hidden="true" />Projets
         </a>
@@ -115,7 +115,7 @@ export function Workspace({ projectId, projectSearch = "", create = false, work 
             <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
             <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
           </div>
-        : <ProjectList initialProjects={loaded.projects} initialSearch={projectSearch} login={login} />)}
+        : <ProjectList initialProjects={loaded.projects} login={login} />)}
       {loaded && "project" in loaded && <div className="estimate-flow">
         {!history && loaded.project.estimate?.status === "draft" && <EstimateSteps
           active={estimate ? "estimate" : lots ? "lots" : work ? "work" : "project"} projectId={loaded.project.id}

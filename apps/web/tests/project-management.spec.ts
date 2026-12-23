@@ -14,6 +14,7 @@ const estimated = {
 test("lire les montants, rechercher et retrouver le filtre au retour", async ({ page }) => {
   await page.route("**/api/projects", route => route.fulfill({ json: [estimated, draft] }));
   await page.route(`**/api/projects/${draft.id}`, route => route.fulfill({ json: draft }));
+  await page.route("**/api/auth/sign-out", route => route.fulfill({ status: 204 }));
   await page.goto("/projets");
   const rows = page.getByRole("listitem");
   await expect(rows.first()).toContainText(estimated.name);
@@ -29,6 +30,7 @@ test("lire les montants, rechercher et retrouver le filtre au retour", async ({ 
   const search = page.getByRole("searchbox", { name: "Rechercher un projet" });
   await search.fill("erables");
   await expect(rows).toHaveCount(1);
+  await expect(page).toHaveURL(/\/projets$/);
   await rows.first().getByRole("link", { name: draft.name }).click();
   await expect(page.getByRole("heading", { name: draft.name })).toBeVisible();
   await page.getByRole("link", { name: "Projets", exact: true }).click();
@@ -41,6 +43,11 @@ test("lire les montants, rechercher et retrouver le filtre au retour", async ({ 
   await page.getByRole("button", { name: "Effacer la recherche" }).click();
   await expect(search).toBeFocused();
   await expect(rows).toHaveCount(2);
+  await search.fill("erables");
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
+  await page.goto("/projets");
+  await expect(search).toHaveValue("");
 });
 
 test("récupérer après une erreur de chargement et créer un premier projet", async ({ page }) => {
@@ -59,12 +66,17 @@ test("récupérer après une erreur de chargement et créer un premier projet", 
 test("modifier le statut, signaler un échec et conserver le statut après rechargement", async ({ page }) => {
   let project = draft;
   let attempts = 0;
+  const pending = { finish: () => {} };
+  const responseReady = new Promise<void>(resolve => { pending.finish = resolve; });
   await page.route("**/api/projects", route => route.fulfill({ json: project.status === "draft" ? [estimated, project] : [project, estimated] }));
-  await page.route(`**/api/projects/${draft.id}/status`, route => {
+  await page.route(`**/api/projects/${draft.id}/status`, async route => {
     expect(route.request().method()).toBe("PATCH");
     const change = route.request().postDataJSON();
     expect(change).toEqual({ status: "sent" });
-    if (++attempts === 1) return route.fulfill({ status: 503 });
+    if (++attempts === 1) {
+      await responseReady;
+      return route.fulfill({ status: 503 });
+    }
     const updated_at = "2026-12-23T11:00:00Z";
     project = { ...project, ...change, updated_at };
     return route.fulfill({ json: { ...change, updated_at } });
@@ -74,6 +86,8 @@ test("modifier le statut, signaler un échec et conserver le statut après recha
   await expect(status.locator("option")).toHaveText(["Brouillon", "En cours", "Envoyée au client", "Acceptée", "Refusée", "Archivée"]);
   await status.focus();
   await status.selectOption("sent");
+  await expect(page.getByRole("button", { name: `Supprimer ${draft.name}` })).toBeDisabled();
+  pending.finish();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Impossible de modifier le statut");
   await expect(status).toHaveValue("draft");
   await expect(status).toBeFocused();

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import type { Project } from "./project-form";
+import { readProjectSearch, rememberProjectSearch } from "./session";
 
 const statuses = {
   draft: "Brouillon",
@@ -33,15 +34,11 @@ function searchable(value: string) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
 }
 
-export function projectQuery(value: string) {
-  return value ? `?${new URLSearchParams({ q: value })}` : "";
-}
-
-export function ProjectList({ initialProjects, initialSearch, login }: {
-  initialProjects: ProjectSummary[]; initialSearch: string; login: string;
+export function ProjectList({ initialProjects, login }: {
+  initialProjects: ProjectSummary[]; login: string;
 }) {
   const [projects, setProjects] = useState(initialProjects);
-  const [search, setSearch] = useState(initialSearch);
+  const [search, setSearch] = useState(readProjectSearch);
   const [target, setTarget] = useState<ProjectSummary>();
   const [savingStatus, setSavingStatus] = useState<string>();
   const [deleting, setDeleting] = useState(false);
@@ -55,7 +52,7 @@ export function ProjectList({ initialProjects, initialSearch, login }: {
 
   function changeSearch(value: string) {
     setSearch(value);
-    window.history.replaceState(null, "", `/projets${projectQuery(value)}`);
+    rememberProjectSearch(value);
   }
 
   async function changeStatus(project: ProjectSummary, status: ProjectStatus, select: HTMLSelectElement) {
@@ -74,7 +71,10 @@ export function ProjectList({ initialProjects, initialSearch, login }: {
       }
       if (!response.ok) throw new Error();
       const saved: Pick<ProjectSummary, "status" | "updated_at"> = await response.json();
-      setProjects(rows => [{ ...project, ...saved }, ...rows.filter(row => row.id !== project.id)]);
+      setProjects(rows => {
+        const current = rows.find(row => row.id === project.id);
+        return current ? [{ ...current, ...saved }, ...rows.filter(row => row.id !== project.id)] : rows;
+      });
       setNotice({ text: "Statut enregistré." });
     } catch {
       setNotice({ text: "Impossible de modifier le statut. Réessayez.", error: true });
@@ -125,7 +125,7 @@ export function ProjectList({ initialProjects, initialSearch, login }: {
     </> : <ul className="project-list">
       {visible.map(project => <li className="project-list-row" key={project.id}>
         <div className="project-identity">
-          <Link href={`/projets/${project.id}${projectQuery(search)}`}>{project.name}</Link>
+          <Link href={`/projets/${project.id}`}>{project.name}</Link>
           <span>{project.address}</span>
         </div>
         <dl className="project-facts">
@@ -142,6 +142,7 @@ export function ProjectList({ initialProjects, initialSearch, login }: {
             {Object.entries(statuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
           <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
+            disabled={savingStatus === project.id}
             onClick={() => { setTarget(project); setDeleteError(false); dialog.current?.showModal(); }}>
             Supprimer
           </button>
