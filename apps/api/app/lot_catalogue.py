@@ -34,3 +34,9 @@ LEGACY_LOT_NAMES = {
     "plumbing": "Plomberie et sanitaires",
     "hvac": "Chauffage et ventilation",
 }
+
+
+MERGED_LOT_KEYS = {
+    "shell": ("demolition", "structure"),
+    "building_services": ("plumbing", "hvac"),
+}

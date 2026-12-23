@@ -90,6 +90,7 @@ class Comparable(BaseModel):
     price_per_m2_ht: Decimal
     score: Decimal
     missing: list[str]
+    combined_sources: list[Literal["final", "quotes", "retained"]] | None = None
 
 
 class InitialEstimate(BaseModel):

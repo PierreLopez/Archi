@@ -341,6 +341,7 @@ a { color: inherit; }
 .settings-complement { display: grid; align-content: center; gap: var(--space-1); }
 .settings-total { display: flex; gap: var(--space-2); margin: 0; }
 .settings-total[data-valid="false"] { color: var(--color-accent); }
+.settings-short-label { display: none; }
 .settings-history { margin-top: var(--space-4); }
 .settings-history li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 @media (max-width: 700px) {
@@ -348,6 +349,8 @@ a { color: inherit; }
   .settings-table td input { padding-inline: var(--space-1); }
   .settings-fees { table-layout: fixed; font-size: var(--font-size-sm); }
   .settings-fees th { overflow-wrap: anywhere; }
+  .settings-full-label { display: none; }
+  .settings-short-label { display: inline; }
   .settings-fees th:last-child { width: 2.5rem; }
   .settings-fees td input { min-width: 0; width: 100%; }
   .settings-remove { min-width: 0; width: 100%; padding-inline: 0; }

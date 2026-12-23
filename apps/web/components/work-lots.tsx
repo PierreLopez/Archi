@@ -5,7 +5,8 @@ import type { Fees } from "./architect-fees";
 
 type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string };
 type Lot = { key: string; name: string; amount_ht: string; mode?: "total" | "items"; items?: Item[] };
-type Reference = { id: string; name: string; date: string | null; source: "final" | "quotes" | "retained" };
+type Source = "final" | "quotes" | "retained";
+type Reference = { id: string; name: string; date: string | null; source: Source; combined_sources?: Source[] | null };
 type Plan = {
   version: { id: string }; budget_ht: string; lot_options: Lot[];
   lot_conflict: "references_exceed_budget" | "no_residual_weight" | null;
@@ -127,7 +128,7 @@ function LotRow({ lot, references, onUpdate, onRemove }: {
       </label>}
       {references.length > 0 && <ul className="lot-references">
         {references.slice(0, 3).map(reference => <li key={reference.id}>{reference.name}
-          {reference.date && ` · ${dateFR.format(new Date(reference.date + "T00:00:00Z"))}`} · {sources[reference.source]}</li>)}
+          {reference.date && ` · ${dateFR.format(new Date(reference.date + "T00:00:00Z"))}`} · {(reference.combined_sources ?? [reference.source]).map(source => sources[source]).join(" + ")}</li>)}
       </ul>}
       <button type="button" className="secondary" onClick={onRemove} aria-label={`Retirer le lot ${lot.name}`}>Retirer le lot</button>
     </div>

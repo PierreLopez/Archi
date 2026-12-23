@@ -26,7 +26,8 @@ const tabs = [
   ["prices", "Prix au m²"], ["fees", "Honoraires"], ["comparables", "Comparables"], ["lots", "Lots"],
 ] as const;
 type Tab = typeof tabs[number][0];
-const missions = [["design", "Conception"], ["consultation", "Consultation"], ["full", "Complète"]] as const;
+const missions = [["design", "Conception", "Concep."], ["consultation", "Consultation", "Consult."],
+  ["full", "Complète", "Complète"]] as const;
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
 const percent = (value: Amount) => value === "" ? "" : Number((Number(value) * 100).toFixed(4));
 const asRate = (value: string) => value === "" ? "" : (Number(value) / 100).toFixed(6);
@@ -77,7 +78,9 @@ function FeesTable({ rules, update }: { rules: Settings; update: (next: Settings
       <table className="settings-table settings-fees">
         <caption>Taux d’honoraires (%)</caption>
         <thead><tr><th scope="col">Dès (m²)</th>
-          {missions.map(([key, label]) => <th key={key} scope="col">{label}</th>)}
+          {missions.map(([key, label, short]) => <th key={key} scope="col" aria-label={label}>
+            <span className="settings-full-label">{label}</span><span className="settings-short-label">{short}</span>
+          </th>)}
           <th scope="col"><span className="visually-hidden">Actions</span></th>
         </tr></thead>
         <tbody>{rules.fees.map((band, index) => <tr key={index}>

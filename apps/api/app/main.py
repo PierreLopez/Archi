@@ -370,7 +370,7 @@ def rule_history(token: UserToken, before: Annotated[int | None, Query(gt=0)] = 
     rows = database_rows("architect_rule_versions", token, {
         "select": "revision,changed_at,rules", "order": "revision.desc", "limit": 21, **filters,
     })
-    defaults = database_rows("default_rules", token, {"id": "eq.1", "select": "rules"})
+    defaults = database_rows("default_rule_versions", token, {"revision": "eq.1", "select": "rules"})
     default_values = defaults[0]["rules"] if defaults else {}
     versions = [row | {"rules": settings_fields(default_values | row["rules"])} for row in rows[:20]]
     return private_json({"versions": versions, "before": rows[19]["revision"] if len(rows) > 20 else None})
