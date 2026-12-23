@@ -29,6 +29,12 @@ Ouvrir http://localhost:3000. Santé de l’API : http://localhost:8000/api/he
 3. Définir un mot de passe et se connecter. Vérifier l’arrivée sur Projets, recharger la page, puis se déconnecter. Le parcours local utilise le modèle d’e-mail dans `supabase/templates/invite.html`.
 4. Pour tester avec deux identités, répéter le parcours avec une seconde adresse fictive. Préparer un projet par compte dans Studio. Le lien du projet de A donne une réponse 404 pour B. Une personne déconnectée est redirigée vers Connexion et retrouve le projet demandé après authentification si elle y a accès.
 
+## Importer des chantiers de référence
+
+Dans **Références → Importer un fichier**, télécharger le modèle CSV, puis conserver les en-têtes de la première ligne. L’import accepte les CSV UTF-8 séparés par des points-virgules ou des virgules et la première feuille des classeurs Excel `.xlsx`. Le modèle contient les colonnes de budget HT et les coûts par lot. Seul le nom du chantier est obligatoire. Une cellule vide indique une donnée inconnue. Un zéro renseigne un montant nul.
+
+Les dates suivent le format AAAA-MM-JJ ou JJ/MM/AAAA. Les libellés de travaux, de gamme et d’état suivent ceux du formulaire. L’import accepte jusqu’à 250 références et 3 Mo par fichier. Les lignes valides sont enregistrées, les lignes à corriger sont indiquées et les références identiques du même compte sont ignorées.
+
 ## Vérifier
 
 ```sh

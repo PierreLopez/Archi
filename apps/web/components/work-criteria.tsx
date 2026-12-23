@@ -3,16 +3,16 @@
 import { useRef, useState } from "react";
 import { useAutosave } from "./autosave";
 
-const workTypes = [
+export const workTypes = [
   ["refresh", "Rafraîchissement"],
   ["partial_renovation", "Rénovation partielle"],
   ["full_renovation", "Rénovation complète"],
   ["heavy_restructuring", "Restructuration lourde"],
 ] as const;
-const finishLevels = [
+export const finishLevels = [
   ["economy", "Économique"], ["standard", "Standard"], ["premium", "Premium"],
 ] as const;
-const conditions = [
+export const conditions = [
   ["good", "Bon"], ["fair", "Moyen"], ["poor", "Dégradé"],
 ] as const;
 
