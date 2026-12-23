@@ -61,7 +61,7 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
           </tr>
           {keys.map(key => line(lots.get(key)?.name ?? before.get(key)?.name ?? key,
             before.get(key)?.amount_ht ?? null, lots.get(key)?.amount_ht ?? null, key))}
-          <tr><th scope="row">Commentaire</th><td>{older.comment || "—"}</td><td>{newer.comment || "—"}</td><td>—</td></tr>
+          <tr><th scope="row">Motif</th><td>{older.comment || "—"}</td><td>{newer.comment || "—"}</td><td>—</td></tr>
         </tbody>
       </table>
     </div>

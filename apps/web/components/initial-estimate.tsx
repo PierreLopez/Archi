@@ -116,8 +116,8 @@ const shortMissions = {
   full: "Mission complète",
 };
 
-export function InitialEstimate({ projectId, login, onDirtyChange }: {
-  projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
+export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }: {
+  projectId: string; projectArea?: string | number; login: string; onDirtyChange: (dirty: boolean) => void;
 }) {
   const [result, setResult] = useState<Result>();
   const [reference, setReference] = useState<string>();
@@ -286,6 +286,8 @@ export function InitialEstimate({ projectId, login, onDirtyChange }: {
       </dl>
       {result.calculation_inputs && <p className="source-note">
         Surface utilisée pour cette version · {new Intl.NumberFormat("fr-FR").format(Number(result.calculation_inputs.area_m2))} m²
+        {projectArea != null && Number(projectArea) !== Number(result.calculation_inputs.area_m2) &&
+          ` · Surface actuelle du projet ${new Intl.NumberFormat("fr-FR").format(Number(projectArea))} m²`}
       </p>}
       {result.initial && result.difference_ht != null && (result.adjusted || Number(result.difference_ht) !== 0) && (
         <dl className="result-tax">

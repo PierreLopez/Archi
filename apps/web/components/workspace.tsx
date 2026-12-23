@@ -132,7 +132,7 @@ export function Workspace({ projectId, create = false, work = false, lots = fals
           workComplete={workReady ?? Boolean(loaded.project.estimate.work_type && loaded.project.estimate.finish_level
             && loaded.project.estimate.initial_condition)}
         />}
-        {history ? <EstimateHistory projectId={loaded.project.id} name={loaded.project.name} login={login} /> : estimate ? <InitialEstimate projectId={loaded.project.id} login={login} onDirtyChange={setUnsaved} /> : lots ? (
+        {history ? <EstimateHistory projectId={loaded.project.id} name={loaded.project.name} login={login} /> : estimate ? <InitialEstimate projectId={loaded.project.id} projectArea={loaded.project.area_m2} login={login} onDirtyChange={setUnsaved} /> : lots ? (
           <WorkLots projectId={loaded.project.id} projectName={loaded.project.name} login={login} onDirtyChange={setUnsaved} />
         ) : work ? (
           loaded.project.estimate?.status === "draft" ? <>

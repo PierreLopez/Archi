@@ -39,6 +39,8 @@ test("compare les budgets, honoraires et lots puis restaure une ancienne version
   await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
   const snapshots = page.getByRole("region", { name: "Versions enregistrées" });
   await expect(snapshots.getByText("Version courante")).toBeVisible();
+  await expect(snapshots.getByRole("button", { name: "Voir", exact: true }).first())
+    .toHaveCSS("white-space", "nowrap");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("historique.png") });
   await snapshots.getByRole("checkbox").nth(0).check();
   await snapshots.getByRole("checkbox").nth(1).check();
