@@ -359,8 +359,11 @@ a { color: inherit; }
 .history-versions th time, .history-current { display: block; font-size: var(--font-size-sm); font-weight: 500; }
 .history-current { color: var(--color-accent); margin-top: var(--space-1); }
 .history-versions input { width: auto; accent-color: var(--color-accent); }
-.history-versions td:first-child { width: 1%; }
-.history-versions td:last-child { width: 1%; min-width: 4.5rem; }
+.history-versions { table-layout: fixed; }
+.history-versions th:first-child { width: 2.25rem; }
+.history-versions td:first-child { text-align: center; }
+.history-versions th:nth-child(3) { width: 32%; }
+.history-versions th:last-child { width: 4.75rem; }
 .history-versions td:last-child button { white-space: nowrap; overflow-wrap: normal; }
 .history-versions td, .history-comparison td { overflow-wrap: anywhere; }
 .history-detail { margin-top: var(--space-6); }
