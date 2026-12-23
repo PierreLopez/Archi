@@ -358,7 +358,10 @@ a { color: inherit; }
 
 .history-versions th time, .history-current { display: block; font-size: var(--font-size-sm); font-weight: 500; }
 .history-current { color: var(--color-accent); margin-top: var(--space-1); }
-.history-versions input { width: auto; accent-color: var(--color-accent); }
+.history-versions input[type="checkbox"] {
+  width: 1rem; height: 1rem; min-width: 0; min-height: 0;
+  padding: 0; margin: 0; accent-color: var(--color-accent);
+}
 .history-versions { table-layout: fixed; }
 .history-versions th:first-child { width: 2.25rem; }
 .history-versions td:first-child { text-align: center; }
