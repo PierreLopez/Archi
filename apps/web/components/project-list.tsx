@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "./project-form";
 import { readProjectSearch, rememberProjectSearch } from "./session";
 
@@ -47,8 +47,22 @@ export function ProjectList({ initialProjects, login }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const createLink = useRef<HTMLAnchorElement>(null);
+  const statusFocus = useRef<HTMLSelectElement>(null);
+  const focusAfterDeletion = useRef(false);
   const filter = searchable(search.trim());
   const visible = projects.filter(project => searchable(project.name).includes(filter));
+
+  useLayoutEffect(() => {
+    if (savingStatus) return;
+    if (document.activeElement === document.body) statusFocus.current?.focus();
+    statusFocus.current = null;
+  }, [savingStatus]);
+
+  useLayoutEffect(() => {
+    if (!focusAfterDeletion.current) return;
+    (searchInput.current ?? createLink.current)?.focus();
+    focusAfterDeletion.current = false;
+  }, [projects]);
 
   function changeSearch(value: string) {
     setSearch(value);
@@ -57,6 +71,7 @@ export function ProjectList({ initialProjects, login }: {
 
   async function changeStatus(project: ProjectSummary, status: ProjectStatus, select: HTMLSelectElement) {
     if (savingStatus || status === project.status) return;
+    if (document.activeElement === select) statusFocus.current = select;
     setSavingStatus(project.id);
     setNotice({ text: "Enregistrement du statut…" });
     try {
@@ -80,7 +95,6 @@ export function ProjectList({ initialProjects, login }: {
       setNotice({ text: "Impossible de modifier le statut. Réessayez.", error: true });
     } finally {
       setSavingStatus(undefined);
-      requestAnimationFrame(() => { if (document.activeElement === document.body) select.focus(); });
     }
   }
 
@@ -96,10 +110,10 @@ export function ProjectList({ initialProjects, login }: {
       }
       // The project may already be gone if a previous response was lost.
       if (!response.ok && response.status !== 404) throw new Error();
-      setProjects(rows => rows.filter(row => row.id !== target.id));
       dialog.current?.close();
+      focusAfterDeletion.current = true;
+      setProjects(rows => rows.filter(row => row.id !== target.id));
       setNotice({ text: "Projet supprimé." });
-      requestAnimationFrame(() => (searchInput.current ?? createLink.current)?.focus());
     } catch {
       setDeleteError(true);
     } finally {
