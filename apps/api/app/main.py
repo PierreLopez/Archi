@@ -19,7 +19,7 @@ from .estimation import (
 from .corrections import Correction, CorrectionTooLarge, LotRule, apply_correction
 from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
 from .reference_import import (
-    LOT_NAMES, MAX_IMPORT_BYTES, ImportFormatError, ReferenceInput, csv_template, parse_reference_file, reference_record,
+    ALL_LOT_NAMES, LOT_NAMES, MAX_IMPORT_BYTES, ImportFormatError, ReferenceInput, csv_template, parse_reference_file, reference_record,
 )
 from .rule_settings import EstimationRules, PromoteTariff, Recalculate, SaveRules
 from .work_lots import LotPlan, LotSheet, UnresolvedAllocation, apply_lot_sheet, propose_lots
@@ -346,7 +346,7 @@ def pinned_rules(result: dict, token: str):
     if result.get("rule_version"):
         return result["rules"]
     # Previous versions have their calculation rules but no lot tariff or fee baseline.
-    defaults = database_rows("default_rules", token, {"id": "eq.1", "select": "rules"})
+    defaults = database_rows("default_rule_versions", token, {"revision": "eq.1", "select": "rules"})
     return (defaults[0]["rules"] if defaults else {}) | result.get("rules", {})
 
 
@@ -376,34 +376,19 @@ def rule_history(token: UserToken, before: Annotated[int | None, Query(gt=0)] = 
     return private_json({"versions": versions, "before": rows[19]["revision"] if len(rows) > 20 else None})
 
 
-def write_rules(token: str, data: SaveRules):
-    payload = {"rules": data.rules.model_dump(mode="json")}
-    params = {"select": "rules,revision,changed_at"}
-    if data.base_revision == 0:
-        response = supabase_request(
-            "POST", "/rest/v1/architect_rules", token,
-            prefer="resolution=ignore-duplicates,return=representation",
-            params=params | {"on_conflict": "owner_id"}, json=payload,
-        )
-    else:
-        response = supabase_request(
-            "PATCH", "/rest/v1/architect_rules", token, prefer="return=representation",
-            params=params | {"revision": f"eq.{data.base_revision}"}, json=payload,
-        )
-    if not response.is_success:
-        raise HTTPException(503, "Enregistrement des règles indisponible")
-    rows = response.json()
-    if rows:
-        return rows[0]
-    _, current = rule_rows(token)
-    if current and current["rules"] == payload["rules"]:
-        return current
-    raise HTTPException(409, {"code": "rules_changed", "message": "Les règles ont changé depuis l’ouverture."})
+def write_rules(identity: Identity, data: SaveRules):
+    result = estimate_server_rpc("save_architect_rules", {
+        "p_owner_id": identity.user_id, "p_base_revision": data.base_revision,
+        "p_rules": data.rules.model_dump(mode="json"),
+    }, "Enregistrement des règles indisponible")
+    if result is None:
+        raise HTTPException(409, {"code": "rules_changed", "message": "Les règles ont changé depuis l’ouverture."})
+    return result
 
 
 @app.put("/api/settings/rules", dependencies=[Depends(same_origin)])
-def update_estimate_settings(data: SaveRules, token: UserToken):
-    return private_json(write_rules(token, data))
+def update_estimate_settings(data: SaveRules, identity: Annotated[Identity, Depends(require_identity)]):
+    return private_json(write_rules(identity, data))
 
 
 def load_cost_references(token: str):
@@ -458,7 +443,7 @@ def get_reference(reference_id: UUID, token: UserToken):
     rows = database_rows("cost_references", token, {"select": REFERENCE_FIELDS, "id": f"eq.{reference_id}"})
     if not rows:
         raise HTTPException(404, "Référence introuvable")
-    return private_json({"reference": rows[0], "lot_names": LOT_NAMES})
+    return private_json({"reference": rows[0], "lot_names": ALL_LOT_NAMES})
 
 
 def insert_references(references: list[ReferenceInput], identity: Identity):
@@ -504,28 +489,31 @@ async def import_references(
     return await run_in_threadpool(process_reference_import, bytes(data), format, identity)
 
 
-def save_version(
-    project_id: UUID, user_id: str | None, criteria: Criteria, snapshot: dict, base_version_id: int | None,
-) -> bool:
+def estimate_server_rpc(action: str, payload: dict, error: str):
     root = os.getenv("SUPABASE_URL")
     key = os.getenv("SUPABASE_SERVER_KEY")
-    if not root or not key or not user_id:
-        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
+    if not root or not key or not payload.get("p_owner_id", payload.get("p_architect_id")):
+        raise HTTPException(503, error)
     headers = {"apikey": key}
     if not key.startswith("sb_secret_"):
         headers["Authorization"] = f"Bearer {key}"
     try:
-        response = httpx.post(
-            f"{root.rstrip('/')}/rest/v1/rpc/save_initial_estimate", headers=headers, timeout=5,
-            json={"p_project_id": str(project_id), "p_architect_id": user_id,
-                  "p_inputs": criteria.model_dump(mode="json"), "p_result": snapshot,
-                  "p_base_version_id": base_version_id},
-        )
+        response = httpx.post(f"{root.rstrip('/')}/rest/v1/rpc/{action}", headers=headers, timeout=5, json=payload)
     except httpx.RequestError as exc:
-        raise HTTPException(503, "Enregistrement de l’estimation indisponible") from exc
+        raise HTTPException(503, error) from exc
     if not response.is_success:
-        raise HTTPException(503, "Enregistrement de l’estimation indisponible")
-    return response.json() is True
+        raise HTTPException(503, error)
+    return response.json()
+
+
+def save_version(
+    project_id: UUID, user_id: str | None, criteria: Criteria, snapshot: dict, base_version_id: int | None,
+) -> bool:
+    return estimate_server_rpc("save_initial_estimate", {
+        "p_project_id": str(project_id), "p_architect_id": user_id,
+        "p_inputs": criteria.model_dump(mode="json"), "p_result": snapshot,
+        "p_base_version_id": base_version_id,
+    }, "Enregistrement de l’estimation indisponible") is True
 
 
 def estimate_versions(project_id: UUID, token: str, **filters):
@@ -535,7 +523,8 @@ def estimate_versions(project_id: UUID, token: str, **filters):
 
 
 @app.post("/api/projects/{project_id}/tariff-rule", dependencies=[Depends(same_origin)])
-def promote_project_tariff(project_id: UUID, data: PromoteTariff, token: UserToken):
+def promote_project_tariff(project_id: UUID, data: PromoteTariff, identity: Annotated[Identity, Depends(require_identity)]):
+    token = identity.token
     rows = estimate_versions(project_id, token, id=f"eq.{data.version_id}", limit=1)
     if not rows:
         raise HTTPException(404, "Version introuvable")
@@ -561,7 +550,7 @@ def promote_project_tariff(project_id: UUID, data: PromoteTariff, token: UserTok
             return private_json({"saved": True})
         raise HTTPException(409, {"code": "tariff_exists", "message": "Un tarif existe déjà pour cette combinaison."})
     updated = EstimationRules.model_validate(settings_fields(values | {"prices": [*values["prices"], target]}))
-    write_rules(token, SaveRules(base_revision=personal["revision"] if personal else 0, rules=updated))
+    write_rules(identity, SaveRules(base_revision=personal["revision"] if personal else 0, rules=updated))
     return private_json({"saved": True})
 
 
@@ -605,7 +594,11 @@ def result_with_versions(project_id: UUID, token: str, row: dict, criteria: Crit
     return private_json(result | {
         "version": version_summary(row), "initial": version_summary(initial),
         "difference_ht": str(delta), "difference_rate": str(delta / initial_budget) if initial_budget else None,
-        "lot_options": [lot.model_dump(mode="json") for lot in plan.lots] if plan else result.get("lots", []),
+        "lot_options": [
+            lot.model_dump(mode="json") for lot in plan.lots
+            if plan.conflict or lot.amount_ht or lot.key in plan.references
+        ] if plan else result.get("lots", []),
+        "lot_catalog": [{"key": key, "name": name} for key, name in LOT_NAMES.items()],
         "lot_references": (
             {key: [ref.model_dump(mode="json") for ref in refs] for key, refs in plan.references.items()}
             if plan else result.get("lot_plan", {}).get("references", {})
@@ -707,7 +700,7 @@ def calculate_initial(
             manual = None if data.use_grid or recalculate else data.manual_price
             if manual is None and not (data.use_grid or recalculate) and prior.get("source") == "manual":
                 manual = Decimal(prior.get("source_unit_price", prior["price_per_m2_ht"]))
-            if not same_inputs or recalculate:
+            if last is None or recalculate:
                 rule_values, rule_source, revision = load_rule_values(token)
                 rule_version = {"source": rule_source, "revision": revision}
             else:
@@ -745,7 +738,7 @@ def calculate_initial(
                 settings = FeeSettings(mission=settings.mission, mode="grid")
             confirmed_budget = None
         if settings is not None:
-            if existing is not None and same_inputs and not recalculate:
+            if existing is not None and not recalculate:
                 bands, source = existing.grid, existing.source
             else:
                 fee_rules = rule_values if rule_values is not None else pinned_rules(prior, token)

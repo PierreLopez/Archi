@@ -30,7 +30,7 @@ def settings_store(monkeypatch):
     defaults = deepcopy(DEFAULT)
     records = {}
     snapshots = []
-    project = {"id": PROJECT, "address": "Rue fictive", "area_m2": "80", "estimate": DRAFT}
+    project = {"id": PROJECT, "address": "Rue fictive", "area_m2": "80", "estimate": deepcopy(DRAFT)}
 
     def upstream(method, path, token, **kwargs):
         account = {"architect": PROJECT, "other": OTHER}[token]
@@ -39,20 +39,11 @@ def settings_store(monkeypatch):
             return httpx.Response(200, json={"id": account})
         if path == "/rest/v1/projects":
             return httpx.Response(200, json=[project] if account == PROJECT else [])
-        if path == "/rest/v1/default_rules":
+        if path in ("/rest/v1/default_rules", "/rest/v1/default_rule_versions"):
             return httpx.Response(200, json=[{"rules": defaults, "revision": 1}])
         if path == "/rest/v1/architect_rules":
             history = records.setdefault(account, [])
-            current = history[-1] if history else None
-            if method == "GET":
-                return httpx.Response(200, json=history[-1:])
-            if (method == "POST" and current) or (method == "PATCH" and (
-                not current or params["revision"] != f'eq.{current["revision"]}'
-            )):
-                return httpx.Response(200, json=[])
-            rules = kwargs["json"]["rules"]
-            if current is None or rules != current["rules"]:
-                history.append({"revision": len(history) + 1, "changed_at": DATE, "rules": rules})
+            assert method == "GET"
             return httpx.Response(200, json=history[-1:])
         if path == "/rest/v1/architect_rule_versions":
             return httpx.Response(200, json=list(reversed(records.get(account, []))))
@@ -77,9 +68,22 @@ def settings_store(monkeypatch):
                           "result": snapshot, "created_at": DATE})
         return True
 
+    def rpc(action, body, _error):
+        assert action == "save_architect_rules"
+        history = records.setdefault(body["p_owner_id"], [])
+        current = history[-1] if history else None
+        values = body["p_rules"]
+        if current and current["rules"] == values:
+            return current
+        if body["p_base_revision"] != (current["revision"] if current else 0):
+            return None
+        history.append({"revision": len(history) + 1, "changed_at": DATE, "rules": values})
+        return history[-1]
+
+    monkeypatch.setattr(main, "estimate_server_rpc", rpc)
     monkeypatch.setattr(main, "supabase_request", upstream)
     monkeypatch.setattr(main, "save_version", persist)
-    return TestClient(main.app), defaults, snapshots
+    return TestClient(main.app), defaults, snapshots, project
 
 
 def save(client, revision, rules, headers=HEADERS):
@@ -91,7 +95,7 @@ def calculate(client, data=None):
 
 
 def test_settings_edit_all_categories_versions_and_isolation(settings_store):
-    client, default, _ = settings_store
+    client, default, _, _ = settings_store
     settings = deepcopy(default)
     settings["prices"][0]["price"] = "1480"
     settings["fees"][0]["full"] = "0.15"
@@ -128,14 +132,14 @@ def test_settings_edit_all_categories_versions_and_isolation(settings_store):
     lambda rules: rules.update(reference_limit=6),
 ])
 def test_invalid_rules_are_rejected(settings_store, mutate):
-    client, default, _ = settings_store
+    client, default, _, _ = settings_store
     values = deepcopy(default)
     mutate(values)
     assert save(client, 0, values).status_code == 422
 
 
 def test_recalculation_uses_new_rules_without_altering_existing_version(settings_store):
-    client, default, snapshots = settings_store
+    client, default, snapshots, _ = settings_store
     first = calculate(client).json()
     new = deepcopy(default)
     new["prices"][0]["price"] = "1400"
@@ -159,7 +163,7 @@ def test_recalculation_uses_new_rules_without_altering_existing_version(settings
 
 
 def test_manual_tariff_is_local_until_promoted_to_personal_rules(settings_store):
-    client, default, _ = settings_store
+    client, default, _, _ = settings_store
     default["prices"].clear()
     assert calculate(client).json()["detail"]["code"] == "tariff_missing"
     result = calculate(client, {"manual_price": "1250"}).json()
@@ -174,3 +178,20 @@ def test_manual_tariff_is_local_until_promoted_to_personal_rules(settings_store)
     assert len(updated["rules"]["prices"]) == 1 and updated["revision"] == 1
     assert updated["rules"]["prices"][0]["price"] == "1250.00"
     assert client.get("/api/settings/rules", headers=SECOND).json()["rules"]["prices"] == []
+
+
+def test_changing_project_surface_reuses_pinned_rules_until_explicit_recalculation(settings_store):
+    client, default, _, project = settings_store
+    original = calculate(client, {"fee_settings": {"mission": "full", "mode": "grid"}}).json()
+    new = deepcopy(default)
+    new["prices"][0]["price"] = "1500"
+    new["fees"][0]["full"] = "0.20"
+    assert save(client, 0, new).status_code == 200
+    project["area_m2"] = "100"
+    resized = calculate(client).json()
+    assert resized["budget_ht"] == "120000.00" and resized["fees"]["amount_ht"] == "15600.00"
+    assert resized["rule_version"] == original["rule_version"]
+    refreshed = calculate(client, {"recalculate": {
+        "request_id": str(uuid4()), "base_version_id": resized["version"]["id"],
+    }}).json()
+    assert refreshed["budget_ht"] == "150000.00" and refreshed["fees"]["amount_ht"] == "30000.00"

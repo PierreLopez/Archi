@@ -74,7 +74,7 @@ function FeesTable({ rules, update }: { rules: Settings; update: (next: Settings
   }
   return <>
     <div className="settings-scroll" tabIndex={0} role="region" aria-label="Taux d’honoraires">
-      <table className="settings-table">
+      <table className="settings-table settings-fees">
         <caption>Taux d’honoraires (%)</caption>
         <thead><tr><th scope="col">Dès (m²)</th>
           {missions.map(([key, label]) => <th key={key} scope="col">{label}</th>)}

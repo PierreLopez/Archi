@@ -346,4 +346,9 @@ a { color: inherit; }
 @media (max-width: 700px) {
   .settings-table th, .settings-table td { padding: var(--space-1); }
   .settings-table td input { padding-inline: var(--space-1); }
+  .settings-fees { table-layout: fixed; font-size: var(--font-size-sm); }
+  .settings-fees th { overflow-wrap: anywhere; }
+  .settings-fees th:last-child { width: 2.5rem; }
+  .settings-fees td input { min-width: 0; width: 100%; }
+  .settings-remove { min-width: 0; width: 100%; padding-inline: 0; }
 }
