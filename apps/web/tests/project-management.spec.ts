@@ -33,7 +33,7 @@ test("lire les montants, rechercher et retrouver le filtre au retour", async ({ 
   await expect(page).toHaveURL(/\/projets$/);
   await rows.first().getByRole("link", { name: draft.name }).click();
   await expect(page.getByRole("heading", { name: draft.name })).toBeVisible();
-  await page.getByRole("link", { name: "Projets", exact: true }).click();
+  await page.getByRole("link", { name: "Retour aux projets" }).click();
   await expect(search).toHaveValue("erables");
   await page.reload();
   await expect(search).toHaveValue("erables");

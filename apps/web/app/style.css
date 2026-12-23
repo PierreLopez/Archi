@@ -28,8 +28,14 @@ a { color: inherit; }
 
 .workspace { display: grid; grid-template-columns: 14rem minmax(0, 1fr); min-height: 100vh; }
 .sidebar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); padding: var(--space-6); border-right: 1px solid var(--color-border); }
-.sidebar a { display: inline-block; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); }
-.sidebar a[aria-current] { background: var(--color-selection); font-weight: 650; }
+.workspace-nav { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.workspace-link {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 2rem;
+  padding: var(--space-1) var(--space-3); border-radius: var(--radius-control); font-weight: 650; text-decoration: none;
+}
+.workspace-link:hover, .workspace-link[aria-current] { background: var(--color-selection); }
+.workspace-link[aria-current] { text-decoration: underline; text-underline-offset: 0.22em; }
+.sidebar .workspace-menu { display: none; }
 .work-content { max-width: 62rem; padding: clamp(1rem, 5vw, 4rem); }
 .project-toolbar {
   display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
@@ -78,7 +84,17 @@ a { color: inherit; }
 @media (max-width: 42rem) {
   .workspace { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .sidebar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4); border-right: 0; border-bottom: 1px solid var(--color-border); }
-  .sidebar .secondary { margin-left: auto; }
+  .sidebar .workspace-menu { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .sidebar .workspace-menu::after {
+    content: ""; width: 0.4rem; height: 0.4rem; margin-inline-start: var(--space-1);
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  .sidebar .workspace-menu[aria-expanded="true"]::after { transform: rotate(225deg); }
+  .sidebar .workspace-menu, .sidebar .workspace-sign-out { min-height: 2.75rem; font-size: var(--font-size-sm); padding-inline: var(--space-2); }
+  .sidebar .workspace-sign-out { margin-inline-start: auto; }
+  .workspace-nav { order: 2; width: 100%; }
+  .workspace-nav:not([data-expanded]) { display: none; }
+  .workspace-link { box-sizing: border-box; min-height: 2.75rem; width: 100%; }
 }
 
 .project-form fieldset { display: grid; gap: var(--space-4); padding: 0; margin: 0; min-width: 0; border: 0; }
@@ -137,7 +153,6 @@ a { color: inherit; }
 .workspace { grid-template-columns: 12rem minmax(0, 1fr); }
 .sidebar { padding: var(--space-6) var(--space-4); align-items: stretch; background: color-mix(in srgb, var(--color-background) 74%, var(--color-surface)); }
 .sidebar .brand { letter-spacing: -0.07em; font-size: 2rem; }
-.sidebar .project-nav { display: flex; align-items: center; gap: var(--space-2); background: var(--color-selection); text-decoration: none; font-weight: 650; }
 .folder-icon { display: inline-block; flex: 0 0 1rem; height: 0.7rem; border: 1.5px solid currentColor; border-radius: 2px; position: relative; }
 .folder-icon::before { content: ""; position: absolute; width: 0.45rem; height: 0.18rem; top: -0.28rem; left: -1px; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 2px 2px 0 0; }
 .work-content { max-width: 60rem; width: 100%; box-sizing: border-box; padding: clamp(1.25rem, 3.2vw, 3.5rem); }
@@ -331,8 +346,6 @@ a { color: inherit; }
   .lot-item-row label:first-child, .lot-item-total { grid-column: 1 / -1; }
 }
 
-.workspace-nav { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
-.workspace-nav .project-nav:not([data-section-active]):not(:hover):not(:focus-visible) { background: transparent; }
 .reference-icon {
   width: 0.9rem; height: 1rem; border: 1.5px solid currentColor; border-radius: 2px;
   background: linear-gradient(currentColor, currentColor) center 40% / 55% 1px no-repeat,
@@ -388,8 +401,6 @@ a { color: inherit; }
 @media (max-width: 700px) {
   .reference-table { min-width: 0; table-layout: fixed; font-size: var(--font-size-sm); }
   .reference-table th, .reference-table td { overflow-wrap: anywhere; padding-inline: var(--space-1); }
-  .sidebar .brand { margin-right: auto; }
-  .workspace-nav { flex-direction: row; flex-wrap: wrap; order: 2; width: 100%; }
 }
 
 .settings-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0; }

@@ -11,16 +11,18 @@
 | 7 | [Écrans de travail](ecrans-travail.png), haut droite | Cartes de références et tableaux de coûts |
 | 8 | [Écrans de travail](ecrans-travail.png), bas gauche | Onglets prix, honoraires, comparables et lots, tableaux éditables et historique en lecture seule |
 | 13 | [Écrans de travail](ecrans-travail.png), bas droite | Historique, dates, statuts et comparaison |
+| 14, 15 | [Parcours](parcours-estimation.png) et [écrans de travail](ecrans-travail.png) | Navigation latérale, onglets du projet et hiérarchie du budget dans l’aperçu |
 | 11, 12, 9, 10 | [Parcours](parcours-estimation.png) et [écrans de travail](ecrans-travail.png) | Réutiliser la navigation, les champs, les tableaux et les boutons. Ces écrans ont besoin d’une composition adaptée à leurs critères propres. |
 
 Les images présentent des données illustratives. Utiliser les choix et les calculs des US. Le nom du produit est Archi. Les plages de budget et les taux visibles sur les images ne définissent pas les règles métier. Le résultat principal affiche un montant unique.
 
 ## Composition
 
-- Sur ordinateur, navigation latérale compacte avec nom du produit et liens vers projets, estimations et paramètres. Indiquer la section active avec un fond terre cuite clair.
+- Sur ordinateur, navigation latérale compacte avec les liens Projets, Références et Paramètres. Le fond terre cuite clair et le soulignement identifient la section active.
+- Après connexion, Projets s’ouvre par défaut. Depuis un projet, le retour à la liste conserve la recherche dans l’onglet. Les estimations s’ouvrent dans le projet via Aperçu, Estimation et Historique. Les onglets reprennent les contrôles de la maquette des règles d’estimation.
 - Afficher la progression du formulaire en haut, avec étapes terminées, active et à venir. Permettre le retour aux étapes précédentes en conservant la saisie.
 - Garder une largeur de lecture confortable et aligner les champs et tableaux sur une grille commune.
-- Sur petit écran, replier la navigation, permettre aux cartes de revenir à la ligne et rendre les tableaux utilisables avec défilement horizontal si nécessaire. Éviter le défilement horizontal de la page entière.
+- Sur petit écran, afficher un bouton de menu qui indique la section active. Tab parcourt les liens du menu ouvert. Échap le ferme et rend le focus au bouton. Permettre aux cartes de revenir à la ligne et rendre les tableaux utilisables avec défilement local si nécessaire. Éviter le défilement horizontal de la page entière.
 - Réserver les traits de grille architecturale à un décor discret, masqué aux lecteurs d’écran.
 - Le brouillon affiche les quatre repères de la maquette. La création mène à Travaux, puis les critères sauvegardés permettent d’ouvrir l’estimation. Le repère Lots s’ouvre une fois les critères sauvegardés. Depuis le résultat, « Affiner par lot » revient au même projet. Chaque lot se replie et présente soit un montant global, soit ses postes détaillés. Le total HT reste visible sous la liste.
 - Présenter le budget HT, le prix au m² et les honoraires dans un bandeau commun. Garder la TVA et le TTC sur une ligne secondaire. Le choix de la mission dans le résultat calcule les honoraires selon la grille. Les réglages facultatifs et les sources restent dans des volets repliables.

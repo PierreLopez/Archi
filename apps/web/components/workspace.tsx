@@ -11,6 +11,7 @@ import { ProjectList, type ProjectSummary } from "./project-list";
 import { EstimateSettings } from "./estimate-settings";
 import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
+import { WorkspaceNavigation } from "./workspace-navigation";
 type Loaded = { projects: ProjectSummary[] } | { project: ProjectRecord } | { error: string; retryable: boolean };
 
 export function Workspace({ projectId, projectView = "overview", create = false, references, settings = false }: {
@@ -85,25 +86,8 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   }
 
   return <div className="workspace">
-    <aside className="sidebar">
-      <span className="brand">Archi</span>
-      <nav className="workspace-nav" aria-label="Navigation principale">
-        {/* A document navigation lets the browser warn if autosave hasn't finished. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/projets" className="project-nav" data-section-active={!standalone || undefined}
-          aria-current={projectId || create || standalone ? undefined : "page"}>
-          <span className="folder-icon" aria-hidden="true" />Projets
-        </a>
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/references" className="project-nav" data-section-active={referencesOpen || undefined}
-          aria-current={referencesOpen ? "page" : undefined}>
-          <span className="reference-icon" aria-hidden="true" />Références
-        </a>
-        <a href="/parametres" className="project-nav" data-section-active={settings || undefined}
-          aria-current={settings ? "page" : undefined}>Paramètres</a>
-      </nav>
-      <button className="secondary" disabled={busy} onClick={signOut}>Se déconnecter</button>
-    </aside>
+    <WorkspaceNavigation section={settings ? "settings" : referencesOpen ? "references" : "projects"}
+      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={signOut} />
     <main className="work-content">
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
