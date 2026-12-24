@@ -109,7 +109,12 @@ test("la déconnexion masque les projets dans l’autre onglet", async ({ page, 
     return route.fulfill({ status: 204 });
   });
   const secondTab = await context.newPage();
+  await secondTab.addInitScript(() => {
+    // Verify that the tab receives the session change even without a storage event.
+    window.addEventListener("storage", event => event.stopImmediatePropagation(), true);
+  });
   await Promise.all([page.goto("/projets"), secondTab.goto("/projets")]);
+  await expect(page.getByText(project.name)).toBeVisible();
   await expect(secondTab.getByText(project.name)).toBeVisible();
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await expect(secondTab.getByRole("heading", { name: "Connexion" })).toBeVisible();

@@ -55,6 +55,15 @@ test("compare les budgets, honoraires et lots puis restaure une ancienne version
   await expect(compare.getByRole("row", { name: /Plomberie/ })).toContainText(/\+16\s000,00/);
   await expect(compare.getByText("Premiers devis")).toBeVisible();
   await expect(compare.getByText("Devis ajustés")).toBeVisible();
+  if (test.info().project.use.hasTouch) {
+    await expect(snapshots.locator(".history-date-compact").first()).toBeVisible();
+    const scroll = compare.getByRole("region", { name: "Tableau des écarts" });
+    expect(await scroll.evaluate(region => region.scrollWidth > region.clientWidth)).toBe(true);
+    await scroll.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => scroll.evaluate(region => region.scrollLeft)).toBeGreaterThan(0);
+    await scroll.evaluate(region => { region.scrollLeft = 0; });
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("comparaison.png") });
 

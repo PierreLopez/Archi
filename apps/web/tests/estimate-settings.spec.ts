@@ -40,7 +40,13 @@ test("modifie les catégories et consulte la version précédente", async ({ pag
   await page.goto("/parametres");
   await expect(page.getByRole("heading", { name: "Règles d’estimation" })).toBeVisible();
   await page.getByRole("spinbutton", { name: "Prix Standard · Moyen" }).fill("1350");
-  await page.getByRole("button", { name: "Honoraires", exact: true }).click();
+  const feesTab = page.getByRole("button", { name: "Honoraires", exact: true });
+  if (test.info().project.use.hasTouch) {
+    await feesTab.tap();
+    await expect(page.getByLabel("Complète · seuil 1")).toHaveCSS("font-size", "16px");
+  } else {
+    await feesTab.click();
+  }
   await page.getByLabel("Complète · seuil 1").fill("14.5");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("regles-honoraires.png") });
   await page.getByRole("button", { name: "Comparables", exact: true }).click();

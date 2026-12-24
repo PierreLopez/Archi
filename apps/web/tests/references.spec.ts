@@ -67,22 +67,36 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
   await page.screenshot({ fullPage: true, path: test.info().outputPath("fiche-reference.png") });
 });
 
-test("l’import affiche les références valides et les lignes à corriger", async ({ page }) => {
+test("l’import affiche les références valides et les lignes à corriger", async ({ page, browserName }) => {
+  let attempts = 0;
   await page.route("**/api/references/import?format=csv", route => {
     expect(route.request().method()).toBe("POST");
-    expect(route.request().postData()).toContain("Deuxième;vain");
+    // WebKit's interception does not expose a File body. The browser still opens the native picker.
+    if (browserName !== "webkit") expect(route.request().postData()).toContain("Deuxième;vain");
+    if (++attempts === 1) return route.fulfill({ status: 503 });
     return route.fulfill({ json: { created: 1, duplicates: 1, errors: [
       { line: 3, column: "surface_m2", message: "nombre attendu" },
     ] } });
   });
   await page.goto("/references/importer");
   await expect(page.getByRole("link", { name: "Télécharger le modèle CSV" })).toHaveAttribute("href", "/api/references/template");
-  await page.getByLabel("Fichier CSV ou Excel (.xlsx)").setInputFiles({
-    name: "chantiers.csv", mimeType: "text/csv", buffer: Buffer.from("nom;surface_m2\nPremier;90\nDeuxième;vain\nPremier;90"),
+  const choice = page.getByText("Choisir un fichier", { exact: true });
+  const [fileChooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    test.info().project.use.hasTouch ? choice.tap() : choice.click(),
+  ]);
+  const fileName = `chantiers-${"renovation".repeat(12)}.csv`;
+  await fileChooser.setFiles({
+    name: fileName, mimeType: "text/csv", buffer: Buffer.from("nom;surface_m2\nPremier;90\nDeuxième;vain\nPremier;90"),
   });
-  await page.getByRole("button", { name: "Importer", exact: true }).click();
+  const submit = page.getByRole("button", { name: "Importer", exact: true });
+  await submit.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Le fichier reste sélectionné");
+  await expect(page.getByText(fileName, { exact: true })).toBeVisible();
+  await submit.click();
   await expect(page.getByRole("status")).toHaveText("1 référence importée · 1 doublon ignoré · 1 ligne à corriger");
   await expect(page.getByText(/Ligne 3.*surface_m2.*nombre attendu/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("import-references.png") });
 });
 
