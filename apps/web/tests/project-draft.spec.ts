@@ -45,7 +45,7 @@ test("créer un projet, sauvegarder automatiquement et reprendre le brouillon", 
   await page.getByLabel("Surface (m²)").fill("85");
   await expect(page.getByRole("status")).toHaveText("Projet enregistré.");
   await page.screenshot({ path: test.info().outputPath("brouillon-projet.png") });
-  await page.getByRole("link", { name: "Projets", exact: true }).click();
+  await page.getByRole("link", { name: "Retour aux projets" }).click();
   await page.getByRole("link", { name: /Atelier fictif/ }).click();
   await page.getByRole("link", { name: "Modifier le projet", exact: true }).click();
   await expect(page.getByLabel("Surface (m²)")).toHaveValue("85");

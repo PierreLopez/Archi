@@ -11,6 +11,12 @@ L’interface est en français. Elle évoque un atelier d’architecture contemp
 
 Les images guident la composition et la hiérarchie. Les critères fonctionnels des US et les règles tarifaires enregistrées prévalent pour les libellés, montants, statuts et calculs. Le nom affiché est Archi. Le résultat principal présente un montant unique conformément à l’US 3.
 
+## Navigation
+
+La navigation principale donne accès à Projets, Références et Paramètres. Projets s’ouvre après connexion. L’entrée Estimations des maquettes est intégrée à la fiche de chaque projet.
+
+La fiche affiche le retour à la liste et les onglets Aperçu, Estimation et Historique. L’aperçu s’ouvre par défaut et présente le résultat enregistré. Le menu s’ouvre et se ferme sur petit écran. Son bouton indique la section active lorsque le menu est fermé.
+
 ## Principes
 
 - Donner la priorité au budget et aux honoraires sur l’écran de résultat.
