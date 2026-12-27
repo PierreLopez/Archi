@@ -205,7 +205,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     setError(undefined);
     try {
       const response = await fetch(endpoint, {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Archi-Versions": "true" },
+        method: "POST", headers: { "Content-Type": "application/json", "X-Archi-Versions": "true", "X-Archi-Atelier": "true" },
         body: JSON.stringify(sheet ? { lot_sheet: sheet } : {}), signal,
       });
       if (response.status === 401) { setError("session"); return; }
@@ -267,6 +267,10 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
   const budget = lots.reduce((total, lot) => total + lotTotal(lot), zero);
   const manual = plan?.fees?.settings.mode === "manual";
   const rate = plan?.fees?.effective_rate;
+  const feePreview = plan?.fees?.atelier_breakdown
+    ? (budget * scaled(plan.fees.proposed_rate, 12) + BigInt(500000000000)) / BigInt(1000000000000)
+      + scaled(plan.fees.atelier_breakdown.supplements_ht, 2)
+    : rate ? (budget * scaled(rate, 6) + BigInt(500000)) / million : null;
   const changeInConflict = plan?.lot_options.some(lot => {
     const edited = lots.find(item => item.key === lot.key);
     return !edited || lotTotal(edited) !== lotTotal(lot);
@@ -351,7 +355,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
           <div><dt>Budget travaux HT</dt><dd>{euros(budget)}</dd></div>
           {plan.fees && <div><dt>Honoraires HT</dt><dd>{manual ?
             budget === scaled(plan.budget_ht, 2) && plan.fees.amount_ht ? euros(scaled(plan.fees.amount_ht, 2)) : "Forfait à confirmer"
-            : rate ? euros((budget * scaled(rate, 6) + BigInt(500000)) / million) : "À calculer"}</dd></div>}
+            : feePreview === null ? "À calculer" : euros(feePreview)}</dd></div>}
         </dl>
         <details className="lot-comment">
           <summary>Ajouter un motif</summary>

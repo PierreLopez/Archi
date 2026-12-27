@@ -52,6 +52,8 @@ La sélection des comparables suit les scores de l’US 7. Le calcul déduit la 
 
 La consultation du résultat initialise un calcul lorsque le brouillon est complet. Une modification de sa surface, de son adresse ou de ses critères déclenche un nouveau calcul à la prochaine consultation. Les résultats déjà calculés conservent leurs entrées, tarifs, règles et sources. Un changement de règles seul ne relance pas le calcul. Les honoraires sont calculés après choix d’une mission. La grille de l’US 4 applique à l’intégralité du budget travaux HT le taux de la tranche de surface, sans minimum. Un taux personnalisé et un forfait HT sont possibles. La TVA de l’estimation s’applique aussi aux honoraires. Quand le budget change, le taux de grille ou le taux personnalisé s’applique au nouveau budget. Un forfait exige une décision explicite avant d’être repris ou remplacé par le taux automatique. Chaque résultat conserve le mode, la mission et la grille utilisée.
 
+L’étape Estimation propose la grille atelier sur le premier calcul d’un projet. Elle applique un taux de mission complète au budget retenu HT, puis calcule la part de la mission et ajoute les suppléments piscine et terrasse. Les taux proposés de 11 % et 12 % et la part de permis de 30 % sont ajustables dans le détail. Les réglages utilisés et les montants sont enregistrés avec chaque version. Les estimations déjà calculées et la grille par surface restent disponibles. Pour un forfait, le retour au calcul automatique reprend la grille choisie précédemment.
+
 ## Livraison proposée
 
 1. Scaffold exécutable, migrations initiales, configuration d’authentification et CI.

@@ -144,6 +144,15 @@ a { color: inherit; }
 .fee-breakdown { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-2) 0; }
 .fee-breakdown dd { margin: 0; font-weight: 650; }
 .fee-breakdown dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.atelier-fee-amount { color: var(--color-accent); font-size: clamp(1.35rem, 3vw, 2.15rem); }
+.atelier-breakdown { display: grid; gap: var(--space-2); }
+.atelier-breakdown > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.atelier-breakdown dd { margin: 0; font-weight: 650; }
+.atelier-supplements { padding: 0; margin: var(--space-3) 0; border: 0; }
+.atelier-supplements legend { font-weight: 650; }
+.atelier-supplements label { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; }
+.atelier-supplements input { width: auto; accent-color: var(--color-accent); }
+.atelier-adjustments { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
 .fee-decision { border: 1px solid var(--color-control-border); border-radius: var(--radius-panel); padding: var(--space-4); margin-bottom: var(--space-4); }
 .fee-decision h3, .fee-decision p { margin: 0 0 var(--space-2); }
 .fee-decision div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
