@@ -31,7 +31,7 @@ test("l’étape estimation propose les honoraires atelier et détaille les supp
     return route.fulfill({ json: { ...result, budget_ht: "100000.00", fees: { ...fees, settings,
       amount_ht: (base + extra).toFixed(2), effective_rate: ((base + extra) / 100000).toFixed(3),
       vat: ((base + extra) * 0.2).toFixed(2), amount_ttc: ((base + extra) * 1.2).toFixed(2),
-      atelier_breakdown: { full_amount_ht: "11000.00", mission_share: String(share),
+      atelier_breakdown: { full_rate: "0.11", full_amount_ht: "11000.00", mission_share: String(share),
         mission_amount_ht: base.toFixed(2), supplements_ht: extra.toFixed(2) },
     } } });
   });
@@ -40,9 +40,12 @@ test("l’étape estimation propose les honoraires atelier et détaille les supp
   await expect(picker).toHaveValue("full");
   await expect(page.locator(".atelier-fee-amount")).toHaveText(/11\s*000,00/);
   await picker.selectOption("project");
+  await expect(page.locator(".atelier-fee-amount")).toHaveText(/6\s*600,00/);
   await page.getByText("Détail des honoraires", { exact: true }).click();
-  await page.getByRole("checkbox", { name: "Terrasse" }).check();
+  const terrace = page.getByRole("checkbox", { name: "Terrasse" });
+  await terrace.click();
   await expect(page.locator(".atelier-fee-amount")).toHaveText(/7\s*200,00/);
+  await expect(terrace).toBeChecked();
   await expect(page.getByText(/mission choisie.*60/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("honoraires-atelier.png") });

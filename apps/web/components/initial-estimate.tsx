@@ -227,6 +227,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
 
   const fees = result?.fees;
   const atelier = fees?.settings.atelier;
+  const displayedAtelier = (busy ? lastOptions.current.fee_settings?.atelier : null) ?? atelier;
   const feeBreakdown = fees?.atelier_breakdown;
   const feeForm = fees && <ArchitectFeesForm key={`${adjustRevision}:${JSON.stringify(fees.settings)}`}
     fees={fees} busy={busy || correctionDirty} onDirty={() => { setFeeDirty(true); setChangedSinceRequest(true); }}
@@ -297,7 +298,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
       {feeBreakdown && fees && atelier && <details className="estimate-sources fee-details">
         <summary>Détail des honoraires</summary>
         <dl className="atelier-breakdown">
-          <div><dt>Mission complète{atelier.full_rate != null && ` · ${pct(atelier.full_rate)}`}</dt>
+          <div><dt>Mission complète · {pct(feeBreakdown.full_rate)}</dt>
             <dd>{amount(feeBreakdown.full_amount_ht)} HT</dd></div>
           <div><dt>Part de la mission choisie · {pct(feeBreakdown.mission_share)}</dt>
             <dd>{amount(feeBreakdown.mission_amount_ht)} HT</dd></div>
@@ -308,7 +309,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
           <legend>Suppléments</legend>
           {([ ["pool", "Piscine"], ["terrace", "Terrasse"] ] as const).map(([key, label]) =>
             <label key={key} className="inline-choice">
-              <input type="checkbox" checked={Boolean(atelier[key])} onChange={(event) => {
+              <input type="checkbox" checked={Boolean(displayedAtelier?.[key])} onChange={(event) => {
                 void calculate({ fee_settings: { ...fees.settings, atelier: { ...atelier, [key]: event.target.checked } } });
               }} /> {label}
             </label>)}

@@ -48,16 +48,19 @@ def test_atelier_applies_mission_share_and_selected_supplements(mission, expecte
     settings = FeeSettings(mission=mission, mode="atelier", atelier={"pool": True, "terrace": True, "permit_share": ".35"})
     fees = calculate_fees(settings, D(80), D(100000), D(".20"), GRID, "default")
     assert fees.amount_ht == D(expected) and fees.atelier_breakdown.supplements_ht == D(extra)
-    assert fees.settings.atelier.full_rate == D(".11")
+    assert fees.atelier_breakdown.full_rate == D(".11") and fees.settings.atelier.full_rate is None
     assert fees.amount_ttc == D(expected) * D("1.2")
 
 
-def test_atelier_pins_the_proposed_rate_and_preserves_a_fixed_supplement_after_budget_edits():
+def test_atelier_adjusts_its_default_by_work_type_and_preserves_an_explicit_rate_and_supplement():
     starting = FeeSettings(mission="project", mode="atelier", atelier={"terrace": True})
     first = calculate_fees(starting, D(80), D(100000), D(".20"), GRID, "default", work_type="heavy_restructuring")
-    assert first.amount_ht == D("7800.00") and first.settings.atelier.full_rate == D(".12")
-    second = calculate_fees(first.settings, D(80), D(120000), D(".20"), GRID, "default")
-    assert second.amount_ht == D("9240.00") and second.atelier_breakdown.supplements_ht == D("600.00")
+    assert first.amount_ht == D("7800.00") and first.atelier_breakdown.full_rate == D(".12")
+    second = calculate_fees(first.settings, D(80), D(120000), D(".20"), GRID, "default", work_type="full_renovation")
+    assert second.amount_ht == D("8520.00") and second.atelier_breakdown.supplements_ht == D("600.00")
+    preferred = starting.model_copy(update={"atelier": starting.atelier.model_copy(update={"full_rate": D(".10")})})
+    custom = calculate_fees(preferred, D(80), D(120000), D(".20"), GRID, "default", work_type="heavy_restructuring")
+    assert custom.amount_ht == D("7800.00") and custom.atelier_breakdown.full_rate == D(".10")
 
 
 @pytest.mark.parametrize("settings", [

@@ -55,6 +55,7 @@ class FeeDecision(BaseModel):
 
 
 class AtelierBreakdown(BaseModel):
+    full_rate: Decimal
     full_amount_ht: Decimal
     mission_share: Decimal
     mission_amount_ht: Decimal
@@ -92,7 +93,6 @@ def calculate_fees(
         base_rate = studio.full_rate
         if base_rate is None:
             base_rate = Decimal("0.12") if work_type == "heavy_restructuring" else Decimal("0.11")
-        studio = studio.model_copy(update={"full_rate": base_rate})
         settings = settings.model_copy(update={"atelier": studio})
         share = {"sketch": Decimal("0.20"), "permit": studio.permit_share,
                  "project": Decimal("0.60"), "full": Decimal(1)}[settings.mission]
@@ -101,7 +101,7 @@ def calculate_fees(
             allowance = (5000 if studio.pool else 0) + (1000 if studio.terrace else 0)
             supplements = cents(allowance * share) if settings.mission in {"project", "full"} else Decimal("0.00")
             breakdown = AtelierBreakdown(
-                full_amount_ht=cents(budget_ht * base_rate), mission_share=share,
+                full_rate=base_rate, full_amount_ht=cents(budget_ht * base_rate), mission_share=share,
                 mission_amount_ht=cents(budget_ht * proposed), supplements_ht=supplements,
             )
     else:

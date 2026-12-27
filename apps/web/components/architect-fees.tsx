@@ -14,7 +14,7 @@ export type Fees = {
   effective_rate: string | null;
   proposed_rate: string;
   decision_required: boolean;
-  atelier_breakdown?: { full_amount_ht: string; mission_share: string; mission_amount_ht: string; supplements_ht: string } | null;
+  atelier_breakdown?: { full_rate: string; full_amount_ht: string; mission_share: string; mission_amount_ht: string; supplements_ht: string } | null;
 };
 
 export const missionNames = {
