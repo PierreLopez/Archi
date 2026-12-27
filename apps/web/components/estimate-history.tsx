@@ -260,6 +260,7 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
                   onChange={() => setChosen(selected => checked ? selected.filter(id => id !== row.id) : [...selected, row.id])} />
               </label></td>
               <th scope="row"><strong>{label}</strong><VersionDate version={row} />
+                {row.name && (row.id === history.initial || row.target) && <small className="history-current">{status}</small>}
                 {row.id === history.current && <small className="history-current">Version courante</small>}
                 {row.id === history.approved && <small className="history-current">Budget validé</small>}
               </th>
