@@ -93,7 +93,7 @@ function ImportCosts({ costs }: { costs: Partial<Costs> & { initial_ht?: string 
 function missingImportFields(row: ImportRow) {
   return [
     !row.area_m2 && "Surface", !row.work_type && "Type de travaux", !row.finish_level && "Gamme",
-    !row.initial_condition && "État initial", !row.municipality && "Commune",
+    !row.initial_condition && "État initial", !row.municipality && "Commune", !row.department && "Département",
     row.final_ht == null && row.quotes_ht == null && row.retained_ht == null && "Budget HT",
   ].filter(Boolean);
 }
