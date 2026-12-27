@@ -28,7 +28,8 @@ test("l’étape estimation propose les honoraires atelier et détaille les supp
     const share = settings.mission === "project" ? 0.6 : 1;
     const base = 11000 * share;
     const extra = settings.atelier?.terrace ? 1000 * share : 0;
-    return route.fulfill({ json: { ...result, budget_ht: "100000.00", fees: { ...fees, settings,
+    return route.fulfill({ json: { ...result, budget_ht: "100000.00", price_per_m2_ht: "1250.00", vat: "20000.00",
+      budget_ttc: "120000.00", fees: { ...fees, settings,
       amount_ht: (base + extra).toFixed(2), effective_rate: ((base + extra) / 100000).toFixed(3),
       vat: ((base + extra) * 0.2).toFixed(2), amount_ttc: ((base + extra) * 1.2).toFixed(2),
       atelier_breakdown: { full_rate: "0.11", full_amount_ht: "11000.00", mission_share: String(share),
