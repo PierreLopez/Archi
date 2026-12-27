@@ -91,8 +91,11 @@ function ImportCosts({ costs }: { costs: Partial<Costs> & { initial_ht?: string 
 }
 
 function missingImportFields(row: ImportRow) {
-  return [!row.area_m2 && "Surface", row.final_ht == null && row.quotes_ht == null && row.retained_ht == null && "Budget HT"]
-    .filter(Boolean);
+  return [
+    !row.area_m2 && "Surface", !row.work_type && "Type de travaux", !row.finish_level && "Gamme",
+    !row.initial_condition && "État initial", !row.municipality && "Commune",
+    row.final_ht == null && row.quotes_ht == null && row.retained_ht == null && "Budget HT",
+  ].filter(Boolean);
 }
 
 function ReferencePreviewCard({ row, lotNames, checked, onToggle, onChange, busy }: {
@@ -133,6 +136,7 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   const [preview, setPreview] = useState<ImportPreview>();
   const [selected, setSelected] = useState<number[]>([]);
   const [editedLines, setEditedLines] = useState<number[]>([]);
+  const [selectionChanged, setSelectionChanged] = useState(false);
   const edited = editedLines.length > 0;
   const [summary, setSummary] = useState<ImportSummary>();
   const [error, setError] = useState<string>();
@@ -140,12 +144,12 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   const importResult = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    onDirtyChange(busy || edited);
-    if (!busy && !edited) return;
+    onDirtyChange(busy || edited || selectionChanged);
+    if (!busy && !edited && !selectionChanged) return;
     function protect(event: BeforeUnloadEvent) { event.preventDefault(); }
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, [busy, edited, onDirtyChange]);
+  }, [busy, edited, selectionChanged, onDirtyChange]);
 
   const hasPreview = Boolean(preview);
   useEffect(() => { if (hasPreview) previewHeading.current?.focus(); }, [hasPreview]);
@@ -213,6 +217,7 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
       }
       setSummary({ ...payload, errors: preview.errors });
       setEditedLines([]);
+      setSelectionChanged(false);
       setPreview(undefined);
     } catch {
       setError("Import impossible. Votre saisie reste disponible.");
@@ -239,11 +244,11 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
       <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
         <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
           aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
-            if (edited && !window.confirm("Changer de fichier effacera les modifications de cet aperçu. Continuer ?")) {
+            if ((edited || selectionChanged) && !window.confirm("Changer de fichier effacera les modifications de cet aperçu. Continuer ?")) {
               event.target.value = "";
               return;
             }
-            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined); setEditedLines([]);
+            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined); setEditedLines([]); setSelectionChanged(false);
           }} />
         <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
       </label>
@@ -258,12 +263,14 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
         {duplicates > 0 && ` · ${duplicates} ${duplicates === 1 ? "doublon" : "doublons"}`}
         {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
       </p>
-      <p>Vous pouvez compléter les informations de chaque chantier avant de l’importer.</p>
+      <p>Complétez les informations manquantes avant l’import. Vous pouvez aussi importer un chantier incomplet, qui sera moins utile aux comparaisons.</p>
       <form method="post" noValidate onSubmit={commit}>
       {preview.rows.length > 0 && <ul className="import-preview-list">
         {preview.rows.map(row => <ReferencePreviewCard key={row.line} row={row} lotNames={preview.lot_names} busy={busy}
-          onChange={patch => updateRow(row.line, patch)} checked={selected.includes(row.line)} onToggle={() => setSelected(current => current.includes(row.line)
-            ? current.filter(line => line !== row.line) : [...current, row.line])} />)}
+          onChange={patch => updateRow(row.line, patch)} checked={selected.includes(row.line)} onToggle={() => {
+            setSelectionChanged(true);
+            setSelected(current => current.includes(row.line) ? current.filter(line => line !== row.line) : [...current, row.line]);
+          }} />)}
       </ul>}
       {issueList}
       {preview.rows.length > duplicates && <button type="submit" disabled={busy || ready === 0}>
