@@ -21,6 +21,49 @@ const current = {
 };
 const restored = { ...older, id: "4", target: "restore", created_at: "2026-12-22T12:00:00Z" };
 
+test("nommer une version et retrouver l’écart au budget validé dans l’aperçu", async ({ page }) => {
+  let name: string | null = null;
+  let approved: string | null = null;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/versions`, route => route.fulfill({ json: {
+    versions: [current, { ...older, name }, first], before: null, current: "3", initial: "1", approved,
+  } }));
+  await page.route(`${api}/versions/2`, route => {
+    if (route.request().method() === "PATCH") {
+      ({ name } = route.request().postDataJSON());
+      expect(name).toBe("Budget client validé");
+      return route.fulfill({ json: { id: "2", name } });
+    }
+    return route.fulfill({ json: { ...older, name } });
+  });
+  await page.route(`${api}/approved-version`, route => {
+    expect(route.request().postDataJSON()).toEqual({ version_id: "2", expected_version_id: null });
+    approved = "2";
+    return route.fulfill({ json: { approved } });
+  });
+  await page.route(`${api}/overview`, route => route.fulfill({ json: { ...project, current_estimate: {
+    budget_ht: current.budget_ht, price_per_m2_ht: "1437.50", area_m2: project.area_m2, fees_ht: current.fees_ht,
+    fee_pending: false, approved_budget: approved ? { name, budget_ht: older.budget_ht, difference_ht: "5000.00" } : undefined,
+  } } }));
+
+  await page.goto(`${path}/historique`);
+  const rows = page.getByRole("region", { name: "Versions enregistrées" }).getByRole("row");
+  await rows.filter({ hasText: "110" }).getByRole("button", { name: "Voir", exact: true }).click();
+  await page.getByText("Renommer la version", { exact: true }).click();
+  await page.getByLabel("Nom de la version").fill("Budget client validé");
+  await page.getByRole("button", { name: "Enregistrer le nom" }).click();
+  await expect(page.getByRole("heading", { name: "Budget client validé" })).toBeVisible();
+  await page.getByRole("button", { name: "Marquer comme budget validé" }).click();
+  await expect(rows.filter({ hasText: "Budget client validé" })).toContainText("Budget validé");
+  await expect(rows.filter({ hasText: "115" })).toContainText("Version courante");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("budget-historique.png") });
+  await page.getByRole("link", { name: "Aperçu" }).click();
+  await expect(page.getByText("Écart au budget validé")).toBeVisible();
+  await expect(page.getByText(/\+5\s*000,00/)).toBeVisible();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("budget-apercu.png") });
+});
+
 test("compare les budgets, honoraires et lots puis restaure une ancienne version", async ({ page }) => {
   await page.route(api, route => route.fulfill({ json: project }));
   await page.route(`${api}/overview`, route => route.fulfill({ json: { ...project, current_estimate: {

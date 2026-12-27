@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
-type Version = { id: string; created_at: string; budget_ht: string; comment: string; target: string | null };
+type Version = { id: string; created_at: string; budget_ht: string; comment: string; target: string | null; name?: string | null };
 type Detail = Version & {
   fees_ht: string | null; fee_pending: boolean; area_m2: string;
   lots: { key: string; name: string; amount_ht: string }[];
 };
-type HistoryData = { versions: Version[]; before: string | null; current: string | null; initial: string | null };
+type HistoryData = { versions: Version[]; before: string | null; current: string | null; initial: string | null; approved?: string | null };
 type Restore = { version_id: string; base_version_id: string; request_id: string };
 
 const dates = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "medium" });
@@ -66,8 +66,8 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
     }}>
       <table className="settings-table history-comparison">
         <thead><tr><th scope="col">Montants HT</th>
-          <th scope="col">Avant<VersionDate version={older} /></th>
-          <th scope="col">Après<VersionDate version={newer} /></th><th scope="col">Écart</th>
+          <th scope="col">{older.name || "Avant"}<VersionDate version={older} /></th>
+          <th scope="col">{newer.name || "Après"}<VersionDate version={newer} /></th><th scope="col">Écart</th>
         </tr></thead>
         <tbody>
           {line("Budget travaux", older.budget_ht, newer.budget_ht)}
@@ -93,6 +93,8 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string>();
   const [restored, setRestored] = useState(false);
+  const [name, setName] = useState("");
+  const [notice, setNotice] = useState<string>();
   const pending = useRef<Restore | undefined>(undefined);
   const detailTitle = useRef<HTMLHeadingElement>(null);
 
@@ -125,6 +127,7 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
   async function show(ids: string[]) {
     setBusy(true);
     setRestored(false);
+    setNotice(undefined);
     setError(undefined);
     try {
       const versions = await Promise.all(ids.map(async id => {
@@ -133,8 +136,62 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
         return await response.json() as Detail;
       }));
       setDetails(versions.sort((a, b) => BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+      setName(versions.length === 1 ? versions[0].name ?? "" : "");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Impossible de charger la version.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveName(event: FormEvent<HTMLFormElement>, version: Detail) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const response = await fetch(`${endpoint}/${version.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() || null }),
+      });
+      if (response.status === 401) { setError("session"); return; }
+      if (!response.ok) throw new Error();
+      const change: Pick<Version, "id" | "name"> = await response.json();
+      setHistory(current => current ? { ...current, versions: current.versions.map(row => row.id === change.id ? { ...row, ...change } : row) } : current);
+      setDetails(rows => rows.map(row => row.id === change.id ? { ...row, ...change } : row));
+      setName(change.name ?? "");
+      setNotice("Nom de la version enregistré.");
+    } catch {
+      setError("Impossible d’enregistrer le nom de la version.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approve(version: Detail) {
+    if (!history || busy) return;
+    const previous = history.approved ?? null;
+    const next = previous === version.id ? null : version.id;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const response = await fetch(`/api/projects/${projectId}/approved-version`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version_id: next, expected_version_id: previous }),
+      });
+      if (response.status === 401) { setError("session"); return; }
+      if (response.status === 409) {
+        await load();
+        setError("Le budget validé a changé. Vérifiez la référence avant de réessayer.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const { approved }: { approved: string | null } = await response.json();
+      setHistory(current => current ? { ...current, approved } : current);
+      setNotice(approved ? "Budget validé enregistré." : "Budget validé retiré.");
+    } catch {
+      setError("Impossible d’enregistrer le budget validé.");
     } finally {
       setBusy(false);
     }
@@ -148,6 +205,7 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
     pending.current = request;
     setBusy(true);
     setError(undefined);
+    setNotice(undefined);
     try {
       const response = await fetch(`${endpoint}/restore`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
@@ -181,6 +239,7 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
       : error && <p role="alert">{error}</p>}
     {!history && error && error !== "session" && <button className="secondary" type="button" onClick={() => { void load(); }}>Réessayer</button>}
     {restored && <p role="status">Estimation restaurée dans une nouvelle version.</p>}
+    {notice && <p role="status">{notice}</p>}
     {history && (history.versions.length === 0 ? <p>Aucune estimation enregistrée.</p> : <>
       {!history.before && history.versions.length === 1 && <p>Deux versions sont nécessaires pour comparer les estimations.</p>}
       <div className="settings-scroll" role="region" tabIndex={0} aria-label="Versions enregistrées">
@@ -191,16 +250,19 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
           </tr></thead>
           <tbody>{history.versions.map(row => {
             const status = row.id === history.initial ? "Initiale" : labels[row.target ?? ""] ?? "Version enregistrée";
+            const label = row.name || status;
             const checked = chosen.includes(row.id);
             return <tr key={row.id}>
               <td><label className="history-select">
                 <input type="checkbox" checked={checked}
-                  aria-label={`Comparer ${status.toLowerCase()} du ${dateLabel(row)}`}
+                  aria-label={`Comparer ${label.toLowerCase()} du ${dateLabel(row)}`}
                   disabled={busy || (!checked && chosen.length === 2) || history.versions.length < 2}
                   onChange={() => setChosen(selected => checked ? selected.filter(id => id !== row.id) : [...selected, row.id])} />
               </label></td>
-              <th scope="row"><strong>{status}</strong><VersionDate version={row} />
+              <th scope="row"><strong>{label}</strong><VersionDate version={row} />
+                {row.name && (row.id === history.initial || row.target) && <small className="history-current">{status}</small>}
                 {row.id === history.current && <small className="history-current">Version courante</small>}
+                {row.id === history.approved && <small className="history-current">Budget validé</small>}
               </th>
               <td>{amount(row.budget_ht)}</td>
               <td><button className="secondary" type="button" disabled={busy} onClick={() => { void show([row.id]); }}>Voir</button></td>
@@ -215,7 +277,7 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
       </div>
     </>)}
     {details.length === 1 && <section className="history-detail" aria-labelledby="version-detail-title">
-      <h2 id="version-detail-title" tabIndex={-1} ref={detailTitle}>Version du {dateLabel(details[0])}</h2>
+      <h2 id="version-detail-title" tabIndex={-1} ref={detailTitle}>{details[0].name || `Version du ${dateLabel(details[0])}`}</h2>
       <dl className="reference-totals">
         <div><dt>Surface utilisée</dt><dd>{details[0].area_m2} m²</dd></div>
         <div><dt>Budget travaux HT</dt><dd>{amount(details[0].budget_ht)}</dd></div>
@@ -225,8 +287,20 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
         {details[0].lots.map(lot => <li key={lot.key}><span>{lot.name}</span><strong>{amount(lot.amount_ht)}</strong></li>)}
       </ul>}
       {details[0].comment && <p className="history-comment">{details[0].comment}</p>}
-      {history?.current !== details[0].id && <button className="secondary" type="button" disabled={busy}
-        onClick={() => { void restore(details[0]); }}>Restaurer cette version</button>}
+      <details className="estimate-sources">
+        <summary>Renommer la version</summary>
+        <form className="estimate-options" onSubmit={event => { void saveName(event, details[0]); }}>
+          <label>Nom de la version<input value={name} maxLength={80} onChange={event => setName(event.target.value)} disabled={busy} /></label>
+          <button type="submit" disabled={busy || name.trim() === (details[0].name ?? "")}>Enregistrer le nom</button>
+        </form>
+      </details>
+      <div className="reference-actions">
+        <button className="secondary" type="button" disabled={busy || !history} onClick={() => { void approve(details[0]); }}>
+          {history?.approved === details[0].id ? "Retirer le budget validé" : "Marquer comme budget validé"}
+        </button>
+        {history?.current !== details[0].id && <button className="secondary" type="button" disabled={busy}
+          onClick={() => { void restore(details[0]); }}>Restaurer cette version</button>}
+      </div>
     </section>}
     {details.length === 2 && <section className="history-detail" aria-labelledby="compare-title">
       <h2 id="compare-title" tabIndex={-1} ref={detailTitle}>Comparaison des versions</h2>

@@ -38,7 +38,15 @@ def settings_store(monkeypatch):
         if path == "/auth/v1/user":
             return httpx.Response(200, json={"id": account})
         if path == "/rest/v1/projects":
-            return httpx.Response(200, json=[project] if account == PROJECT else [])
+            if account != PROJECT or params.get("id", f"eq.{PROJECT}") != f"eq.{PROJECT}":
+                return httpx.Response(200, json=[])
+            if method == "PATCH":
+                approved = project.get("approved_estimate_version_id")
+                expected = "is.null" if approved is None else f"eq.{approved}"
+                if params["approved_estimate_version_id"] != expected:
+                    return httpx.Response(200, json=[])
+                project.update(kwargs["json"])
+            return httpx.Response(200, json=[project])
         if path in ("/rest/v1/default_rules", "/rest/v1/default_rule_versions"):
             return httpx.Response(200, json=[{"rules": defaults, "revision": 1}])
         if path == "/rest/v1/architect_rules":
@@ -59,6 +67,10 @@ def settings_store(monkeypatch):
             rows = [row for row in rows if "correction" in row["result"]]
         if params.get("order") == "id.desc":
             rows = rows[::-1]
+        if method == "PATCH":
+            for row in rows:
+                row.update(kwargs["json"])
+            return httpx.Response(200, json=rows)
         return httpx.Response(200, json=rows[:params["limit"]])
 
     def persist(project_id, actor, inputs, snapshot, base):

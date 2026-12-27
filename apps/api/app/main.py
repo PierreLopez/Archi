@@ -262,7 +262,8 @@ def get_project(project_id: UUID, token: UserToken):
 def read_project(project_id: UUID, token: str):
     return project_record(supabase_request(
         "GET", "/rest/v1/projects", token,
-        params={"select": f"{PROJECT_FIELDS},status,estimate:estimates(status,{WORK_FIELDS})", "id": f"eq.{project_id}"},
+        params={"select": f"{PROJECT_FIELDS},status,approved_estimate_version_id,estimate:estimates(status,{WORK_FIELDS})",
+                "id": f"eq.{project_id}"},
     ))
 
 
@@ -282,6 +283,17 @@ def project_overview(project_id: UUID, token: UserToken):
             "fees_ht": fees.get("amount_ht"),
             "fee_pending": fees.get("decision_required", False),
         }
+    approved_id = project.pop("approved_estimate_version_id", None)
+    if approved_id is not None and current_estimate is not None:
+        approved = latest if latest[0]["id"] == approved_id else estimate_versions(
+            project_id, token, id=f"eq.{approved_id}", limit=1,
+        )
+        if approved:
+            baseline = approved[0]["result"]["budget_ht"]
+            current_estimate["approved_budget"] = {
+                "name": approved[0].get("name"), "budget_ht": baseline,
+                "difference_ht": str(cents(Decimal(current_estimate["budget_ht"]) - Decimal(baseline))),
+            }
     return private_json({**project, "current_estimate": current_estimate})
 
 
@@ -569,7 +581,7 @@ def save_version(
 
 def estimate_versions(project_id: UUID, token: str, **filters):
     return database_rows("estimate_versions", token, {
-        "select": "id,inputs,result,created_at", "project_id": f"eq.{project_id}", **filters,
+        "select": "id,inputs,result,created_at,name", "project_id": f"eq.{project_id}", **filters,
     })
 
 
@@ -597,22 +609,36 @@ class RestoreVersion(BaseModel):
     base_version_id: int = Field(gt=0, le=9223372036854775807)
 
 
+class VersionName(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str | None = Field(max_length=80)
+
+
+class ApproveVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version_id: int | None = Field(gt=0, le=9223372036854775807)
+    expected_version_id: int | None = Field(gt=0, le=9223372036854775807)
+
+
 @app.get("/api/projects/{project_id}/versions")
 def project_versions(
     project_id: UUID, token: UserToken,
     before: Annotated[int | None, Query(gt=0, le=9223372036854775807)] = None,
 ):
-    if not database_rows("projects", token, {"select": "id", "id": f"eq.{project_id}"}):
+    project = database_rows("projects", token, {"select": "id,approved_estimate_version_id", "id": f"eq.{project_id}"})
+    if not project:
         raise HTTPException(404, "Projet introuvable")
     filters = {"id": f"lt.{before}"} if before is not None else {}
     rows = estimate_versions(project_id, token, order="id.desc", limit=21, **filters)
     latest = rows[:1] if before is None else estimate_versions(project_id, token, order="id.desc", limit=1)
     first = estimate_versions(project_id, token, order="id.asc", limit=1)
     versions = [version_summary(row) for row in rows[:20]]
+    approved = project[0].get("approved_estimate_version_id")
     return private_json({
         "versions": versions, "before": versions[-1]["id"] if len(rows) > 20 else None,
         "current": str(latest[0]["id"]) if latest else None,
         "initial": str(first[0]["id"]) if first else None,
+        "approved": str(approved) if approved is not None else None,
     })
 
 
@@ -631,6 +657,43 @@ def project_version(project_id: UUID, version_id: int, token: UserToken):
         "lots": [{key: lot[key] for key in ("key", "name", "amount_ht")} for lot in result.get("lots", [])],
         "area_m2": str(inputs_used(row).area_m2),
     })
+
+
+@app.patch("/api/projects/{project_id}/versions/{version_id}", dependencies=[Depends(same_origin)])
+def rename_project_version(project_id: UUID, version_id: int, data: VersionName, token: UserToken):
+    if not 0 < version_id <= 9223372036854775807:
+        raise HTTPException(404, "Version introuvable")
+    response = supabase_request("PATCH", "/rest/v1/estimate_versions", token, prefer="return=representation",
+                                params={"project_id": f"eq.{project_id}", "id": f"eq.{version_id}", "select": "id,name"},
+                                json={"name": data.name or None})
+    if not response.is_success:
+        raise HTTPException(503, "Nom de la version indisponible")
+    rows = response.json()
+    if not rows:
+        raise HTTPException(404, "Version introuvable")
+    return private_json({"id": str(rows[0]["id"]), "name": rows[0]["name"]})
+
+
+@app.put("/api/projects/{project_id}/approved-version", dependencies=[Depends(same_origin)])
+def approve_project_version(project_id: UUID, data: ApproveVersion, token: UserToken):
+    project = read_project(project_id, token)
+    approved = project.get("approved_estimate_version_id")
+    if approved != data.version_id:
+        if approved != data.expected_version_id:
+            raise HTTPException(409, "Le budget validé a changé. Actualisez l’historique.")
+        if data.version_id is not None and not estimate_versions(project_id, token, id=f"eq.{data.version_id}", limit=1):
+            raise HTTPException(404, "Version introuvable")
+        response = supabase_request(
+            "PATCH", "/rest/v1/projects", token, prefer="return=representation",
+            params={"id": f"eq.{project_id}", "select": "id",
+                    "approved_estimate_version_id": "is.null" if approved is None else f"eq.{approved}"},
+            json={"approved_estimate_version_id": data.version_id},
+        )
+        if not response.is_success:
+            raise HTTPException(503, "Budget validé indisponible")
+        if not response.json():
+            raise HTTPException(409, "Le budget validé a changé. Actualisez l’historique.")
+    return private_json({"approved": str(data.version_id) if data.version_id is not None else None})
 
 
 @app.post("/api/projects/{project_id}/versions/restore", dependencies=[Depends(same_origin)])
@@ -707,6 +770,7 @@ def version_summary(row: dict) -> dict:
         "comment": correction["comment"] if correction else "",
         "target": correction["target"] if correction else None,
         "source": result["source"],
+        "name": row.get("name"),
     }
 
 

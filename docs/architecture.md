@@ -36,6 +36,8 @@ Les règles par défaut sont stockées en base. Les réglages personnels restent
 
 Une restauration ajoute une version qui reprend le résultat et les entrées de calcul historiques. Elle conserve les informations actuelles du projet. Les modifications de cette estimation se fondent sur la surface restaurée jusqu’à un nouveau calcul sur les critères du projet.
 
+Le propriétaire peut nommer une version et désigner une version du même projet comme budget validé. Le nom et le choix de référence sont indépendants du calcul, qui reste immuable. L’aperçu compare le budget courant au budget HT de cette référence. Une restauration ou un recalcul ne déplace pas la référence.
+
 Les suggestions de règles conservent leurs éléments de justification et nécessitent une validation de l’architecte. Les références utilisent le coût final disponible, puis les devis, puis l’estimation retenue. La V1 ne fait pas d’indexation temporelle.
 
 ## Calcul

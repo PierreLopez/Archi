@@ -9,6 +9,38 @@ def version_edit(current, **fields):
     return {"base_version_id": current["version"]["id"], "request_id": str(uuid4()), **fields}
 
 
+def test_rename_and_approve_without_changing_or_recalculating_the_version(settings_store):
+    api, _, snapshots, _ = settings_store
+    initial = calculate(api).json()
+    older_id = initial["version"]["id"]
+    current = calculate(api, {"manual_price": "1400"}).json()
+    name_url = f"{VERSIONS}/{older_id}"
+    approve_url = f"{PROJECT_API}/approved-version"
+    approve = {"version_id": older_id, "expected_version_id": None}
+    assert api.patch(name_url, json={"name": "Budget client"}).status_code == 401
+    assert api.patch(name_url, headers=SECOND, json={"name": "Budget client"}).status_code == 404
+    assert api.patch(name_url, headers=HEADERS, json={"name": "x" * 81}).status_code == 422
+    assert api.patch(name_url, headers=HEADERS, json={"name": "  Budget client  "}).json() == {
+        "id": older_id, "name": "Budget client",
+    }
+    assert api.put(approve_url, headers=SECOND, json=approve).status_code == 404
+    assert api.put(approve_url, headers=HEADERS, json=approve | {"version_id": "999"}).status_code == 404
+    assert api.put(approve_url, headers=HEADERS, json=approve).json() == {"approved": older_id}
+    assert api.put(approve_url, headers=HEADERS, json=approve).json() == {"approved": older_id}
+    assert api.put(approve_url, headers=HEADERS, json=approve | {"version_id": current["version"]["id"]}).status_code == 409
+    history = api.get(VERSIONS, headers=HEADERS).json()
+    assert history["approved"] == older_id
+    assert history["current"] == current["version"]["id"]
+    assert history["versions"][1]["name"] == "Budget client"
+    overview = api.get(f"{PROJECT_API}/overview", headers=HEADERS).json()
+    assert overview["current_estimate"]["approved_budget"] == {
+        "budget_ht": "96000.00", "name": "Budget client", "difference_ht": "16000.00",
+    }
+    assert len(snapshots) == 2
+    assert api.put(approve_url, headers=HEADERS, json={"version_id": None, "expected_version_id": older_id}).json() == {"approved": None}
+    assert api.patch(name_url, headers=HEADERS, json={"name": " "}).json()["name"] is None
+
+
 def test_all_versions_include_initial_and_fee_only_changes(settings_store):
     api, _, _, _ = settings_store
     initial = calculate(api).json()
