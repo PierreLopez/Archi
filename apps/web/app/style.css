@@ -521,8 +521,8 @@ a { color: inherit; }
 
 .settings-help-field, .settings-help-label { min-width: 0; }
 .settings-help-field { display: grid; align-content: start; gap: var(--space-1); }
-.settings-help-label { position: relative; display: flex; align-items: center; gap: var(--space-2); }
-.settings-help { display: inline-flex; }
+.settings-help-label { position: relative; display: flex; align-items: flex-end; gap: var(--space-2); }
+.settings-help { display: inline-flex; flex-shrink: 0; }
 .settings-help-button {
   display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem;
   min-height: 0; padding: 0; border: 1px solid var(--color-control-border);
