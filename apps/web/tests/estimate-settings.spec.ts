@@ -50,7 +50,7 @@ test("modifie les catégories et consulte la version précédente", async ({ pag
   await page.getByLabel("Complète · seuil 1").fill("14.5");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("regles-honoraires.png") });
   await page.getByRole("button", { name: "Comparables", exact: true }).click();
-  await page.getByLabel("Part de la grille (%)").fill("80");
+  await page.getByLabel("Part de la grille (%)", { exact: true }).fill("80");
   await page.getByLabel("TVA par défaut (%)").fill("10");
   await page.getByLabel("Surface", { exact: true }).fill("25");
   await page.getByLabel("Localisation", { exact: true }).fill("5");
@@ -135,8 +135,19 @@ test("explique la grille et le seuil de similarité", async ({ page }, testInfo)
   }
   await expect(page.getByText(/Poids du tarif de référence en/)).toBeVisible();
   await expect(gridHelp).toHaveAttribute("aria-expanded", "true");
+  const box = await page.getByText(/Poids du tarif de référence en/).boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await gridHelp.press("Escape");
   await expect(page.getByText(/Poids du tarif de référence en/)).toBeHidden();
+
+  if (!testInfo.project.use.hasTouch) {
+    await gridHelp.hover();
+    await page.getByText(/Poids du tarif de référence en/).hover();
+    await expect(page.getByText(/Poids du tarif de référence en/)).toBeVisible();
+    await gridHelp.press("Escape");
+  }
 
   const scoreHelp = page.getByRole("button", { name: "Aide : Similarité minimale (%)" });
   await scoreHelp.click();
