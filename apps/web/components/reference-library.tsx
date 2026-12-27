@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatEstimateAmount } from "./estimate-amount";
 import { ReferenceCard, ReferenceDetail, type Reference } from "./reference-detail";
 import { ReferenceForm } from "./reference-form";
+import { ImportReferenceEditor, type ImportReference } from "./reference-import-editor";
 
 export type ReferenceView = { view: "list" | "create" | "import" } | { view: "detail"; id: string };
 
@@ -69,10 +70,7 @@ function ReferenceList({ login }: { login: string }) {
 type ImportError = { line: number; column: string; message: string };
 type ImportSummary = { created: number; duplicates: number; errors: ImportError[] };
 type Costs = { retained_ht: string | null; quotes_ht: string | null; final_ht: string | null };
-type ImportRow = Costs & {
-  line: number; name: string; municipality: string | null; area_m2: string | null;
-  initial_ht: string | null; duplicate: boolean; lot_costs: Record<string, Costs>;
-};
+type ImportRow = ImportReference & { line: number; duplicate: boolean };
 type ImportPreview = { rows: ImportRow[]; errors: ImportError[]; lot_names: Record<string, string> };
 
 const costLabels = {
@@ -80,7 +78,7 @@ const costLabels = {
 };
 const areaFormat = new Intl.NumberFormat("fr-FR");
 
-function ImportCosts({ costs }: { costs: Costs & { initial_ht?: string | null } }) {
+function ImportCosts({ costs }: { costs: Partial<Costs> & { initial_ht?: string | null } }) {
   const entries = (Object.keys(costLabels) as (keyof typeof costLabels)[]).flatMap(key => {
     const value = costs[key];
     return value == null ? [] : [{ key, value }];
@@ -97,8 +95,9 @@ function missingImportFields(row: ImportRow) {
     .filter(Boolean);
 }
 
-function ReferencePreviewCard({ row, lotNames, checked, onToggle, busy }: {
-  row: ImportRow; lotNames: Record<string, string>; checked: boolean; onToggle: () => void; busy: boolean;
+function ReferencePreviewCard({ row, lotNames, checked, onToggle, onChange, busy }: {
+  row: ImportRow; lotNames: Record<string, string>; checked: boolean; onToggle: () => void;
+  onChange: (patch: Partial<ImportReference>) => void; busy: boolean;
 }) {
   const lots = Object.entries(row.lot_costs);
   const missing = missingImportFields(row);
@@ -119,6 +118,7 @@ function ReferencePreviewCard({ row, lotNames, checked, onToggle, busy }: {
     </div>
     <ImportCosts costs={row} />
     {missing.length > 0 && <p className="fee-hint">{missing.join(" · ")} à renseigner</p>}
+    {!row.duplicate && <ImportReferenceEditor value={row} lotNames={lotNames} disabled={busy} onChange={onChange} />}
     {lots.length > 0 && <details className="import-lot-details">
       <summary>{lots.length} {lots.length === 1 ? "lot renseigné" : "lots renseignés"}</summary>
       <ul>{lots.map(([key, costs]) => <li key={key}><strong>{lotNames[key] ?? key}</strong><ImportCosts costs={costs} /></li>)}</ul>
@@ -132,58 +132,78 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   const busy = operation !== undefined;
   const [preview, setPreview] = useState<ImportPreview>();
   const [selected, setSelected] = useState<number[]>([]);
+  const [edited, setEdited] = useState(false);
   const [summary, setSummary] = useState<ImportSummary>();
   const [error, setError] = useState<string>();
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const importResult = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    onDirtyChange(busy);
-    if (!busy) return;
+    onDirtyChange(busy || edited);
+    if (!busy && !edited) return;
     function protect(event: BeforeUnloadEvent) { event.preventDefault(); }
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
-  }, [busy, onDirtyChange]);
+  }, [busy, edited, onDirtyChange]);
 
-  useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
+  const hasPreview = Boolean(preview);
+  useEffect(() => { if (hasPreview) previewHeading.current?.focus(); }, [hasPreview]);
   useEffect(() => { if (summary) importResult.current?.focus(); }, [summary]);
 
-  async function send(action: "preview" | "import") {
-    if (!file || busy || (action === "import" && !selected.length)) return;
+  async function analyze(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file || busy) return;
     const format = file.name.split(".").pop()?.toLowerCase();
     setError(undefined);
     if (format !== "xlsx" && format !== "csv") { setError("Choisissez un fichier CSV ou Excel .xlsx."); return; }
-    setOperation(action);
-    const failure = action === "preview" ? "Analyse impossible. Le fichier reste sélectionné." : "Import impossible. Le fichier reste sélectionné.";
-    const query = new URLSearchParams({ format });
-    if (action === "preview") query.set("preview", "true");
-    else for (const line of selected) query.append("line", String(line));
+    setOperation("preview");
     try {
-      const response = await fetch(`/api/references/import?${query}`, {
+      const response = await fetch(`/api/references/import?${new URLSearchParams({ format, preview: "true" })}`, {
         method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
       });
       if (response.status === 401) { setError("session"); return; }
       const payload = await response.json().catch(() => undefined);
-      if (!response.ok) {
-        setError(typeof payload?.detail === "string" ? payload.detail : failure);
-        return;
-      }
-      if (action === "preview") {
-        const analyzed: ImportPreview = payload;
-        setSelected(analyzed.rows.filter(row => !row.duplicate && !missingImportFields(row).length).map(row => row.line));
-        setPreview(analyzed);
-      }
-      else { setSummary(payload); setPreview(undefined); }
+      if (!response.ok) { setError(typeof payload?.detail === "string" ? payload.detail : "Analyse impossible. Le fichier reste sélectionné."); return; }
+      const analyzed: ImportPreview = payload;
+      setSelected(analyzed.rows.filter(row => !row.duplicate && !missingImportFields(row).length).map(row => row.line));
+      setPreview(analyzed);
     } catch {
-      setError(failure);
+      setError("Analyse impossible. Le fichier reste sélectionné.");
     } finally {
       setOperation(undefined);
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function updateRow(line: number, patch: Partial<ImportReference>) {
+    setPreview(current => current && ({ ...current, rows: current.rows.map(row => row.line === line ? { ...row, ...patch } : row) }));
+    setEdited(true);
+  }
+
+  async function commit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void send("preview");
+    if (!preview || busy || !selected.length) return;
+    const references = preview.rows.filter(row => selected.includes(row.line)).map(row =>
+      Object.fromEntries(Object.entries(row).filter(([key]) => key !== "line" && key !== "duplicate")));
+    setOperation("import");
+    setError(undefined);
+    try {
+      const response = await fetch("/api/references/import/commit", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ references }),
+      });
+      if (response.status === 401) { setError("session"); return; }
+      const payload = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        setError(response.status === 422 ? "Vérifiez les données des chantiers sélectionnés." : "Import impossible. Votre saisie reste disponible.");
+        return;
+      }
+      setSummary({ ...payload, errors: preview.errors });
+      setEdited(false);
+      setPreview(undefined);
+    } catch {
+      setError("Import impossible. Votre saisie reste disponible.");
+    } finally {
+      setOperation(undefined);
+    }
   }
 
   const duplicates = preview?.rows.filter(row => row.duplicate).length ?? 0;
@@ -200,11 +220,11 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   return <>
     <h1>Importer des chantiers</h1>
     <p><a href="/api/references/template" download>Télécharger le modèle CSV</a></p>
-    <form className="reference-import" method="post" onSubmit={submit}>
+    <form className="reference-import" method="post" onSubmit={analyze}>
       <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
         <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
           aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
-            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined);
+            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined); setEdited(false);
           }} />
         <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
       </label>
@@ -219,15 +239,21 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
         {duplicates > 0 && ` · ${duplicates} ${duplicates === 1 ? "doublon" : "doublons"}`}
         {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
       </p>
+      <p>Vous pouvez compléter les informations de chaque chantier avant de l’importer.</p>
+      <form method="post" onSubmit={commit} onInvalid={event => {
+        let details = (event.target as HTMLElement).closest("details");
+        while (details) { details.open = true; details = details.parentElement?.closest("details") ?? null; }
+      }}>
       {preview.rows.length > 0 && <ul className="import-preview-list">
         {preview.rows.map(row => <ReferencePreviewCard key={row.line} row={row} lotNames={preview.lot_names} busy={busy}
-          checked={selected.includes(row.line)} onToggle={() => setSelected(current => current.includes(row.line)
+          onChange={patch => updateRow(row.line, patch)} checked={selected.includes(row.line)} onToggle={() => setSelected(current => current.includes(row.line)
             ? current.filter(line => line !== row.line) : [...current, row.line])} />)}
       </ul>}
       {issueList}
-      {preview.rows.length > duplicates && <button type="button" disabled={busy || ready === 0} onClick={() => { void send("import"); }}>
+      {preview.rows.length > duplicates && <button type="submit" disabled={busy || ready === 0}>
         {operation === "import" ? "Import en cours…" : `Importer ${ready} ${ready === 1 ? "référence" : "références"}`}
       </button>}
+      </form>
     </section>}
     {summary && <div className="reference-import-summary">
       <p role="status" tabIndex={-1} ref={importResult}>
