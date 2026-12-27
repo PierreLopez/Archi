@@ -29,9 +29,12 @@ export function ImportReferenceEditor({ value, lotNames, onChange, disabled }: {
   onChange: (patch: Partial<ImportReference>) => void; disabled: boolean;
 }) {
   const [lot, setLot] = useState("");
-  return <details className="estimate-sources import-reference-editor">
+  const [opened, setOpened] = useState(false);
+  return <details className="estimate-sources import-reference-editor" onToggle={event => {
+    if (event.currentTarget.open) setOpened(true);
+  }}>
     <summary>Compléter ou modifier ce chantier</summary>
-    <fieldset className="reference-fieldset" disabled={disabled}>
+    {opened && <fieldset className="reference-fieldset" disabled={disabled}>
       <div className="reference-fields">
         {textFields.map(([key, label, type]) => <label key={key}>{label}
           <input type={type} value={value[key] ?? ""} required={key === "name"}
@@ -74,6 +77,6 @@ export function ImportReferenceEditor({ value, lotNames, onChange, disabled }: {
           }}>Ajouter le lot</button>
         </div>
       </details>
-    </fieldset>
+    </fieldset>}
   </details>;
 }
