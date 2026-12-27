@@ -16,7 +16,7 @@ from .estimation import (
     Criteria, GridPrice, MissingTariff, Price, Rate, Reference, Rules, cents, initial_estimate,
 )
 
-from .corrections import Correction, CorrectionTooLarge, LotRule, apply_correction
+from .corrections import Correction, CorrectionTooLarge, Lot, LotRule, apply_correction, work_vat
 from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
 from .reference_import import (
     ALL_LOT_NAMES, LOT_NAMES, MAX_IMPORT_BYTES, ImportFormatError, ReferenceInput, csv_template, parse_reference_file, reference_record,
@@ -856,8 +856,8 @@ def calculate_initial(
         else:
             assert vat_rate is not None
             budget = Decimal(prior["budget_ht"])
-            vat = cents(budget * vat_rate)
-            snapshot = prior | {"vat_rate": str(vat_rate), "vat": str(vat), "budget_ttc": str(budget + vat)}
+            lots = [Lot.model_validate(lot) for lot in prior.get("lots", [])]
+            snapshot = prior | {"vat_rate": str(vat_rate)} | work_vat(budget, vat_rate, lots)
             snapshot.pop("correction", None)
 
         existing = ArchitectFees.model_validate(prior["fees"]) if prior.get("fees") else None

@@ -113,7 +113,7 @@ def apply_lot_sheet(prior: dict, sheet: LotSheet, criteria: Criteria, plan: LotP
     previous_items = {lot["key"]: lot.get("items", []) for lot in prior.get("lots", [])}
     for lot in sheet.lots:
         if lot.mode == "items":
-            amount = sum((cents(item.quantity * item.unit_price_ht) for item in lot.items), ZERO)
+            amount = sum((item.amount_ht() for item in lot.items), ZERO)
             items = lot.items
         else:
             amount = lot.amount_ht

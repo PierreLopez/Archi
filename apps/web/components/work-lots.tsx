@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Fees } from "./architect-fees";
 
-type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string };
-type Lot = { key: string; name: string; amount_ht: string; mode?: "total" | "items"; items?: Item[] };
+type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string; vat_rate?: string | null };
+type Lot = {
+  key: string; name: string; amount_ht: string; mode?: "total" | "items"; items?: Item[];
+  vat_rate?: string | null; prorate_item_vat?: boolean;
+};
 type Source = "final" | "quotes" | "retained";
 type Reference = { id: string; name: string; date: string | null; source: Source; combined_sources?: Source[] | null };
 type Plan = {
-  version: { id: string }; budget_ht: string; lot_options: Lot[];
+  version: { id: string }; budget_ht: string; vat_rate?: string; lot_options: Lot[];
   lot_conflict: "references_exceed_budget" | "no_residual_weight" | null;
   lot_catalog?: { key: string; name: string }[];
   lot_references: Record<string, Reference[]>; fees?: Fees; lots?: Lot[]; lot_plan_initialized?: boolean;
@@ -41,6 +44,8 @@ function mergeDraft(draft: Draft, latest: Lot[]) {
 
 
 const currency = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 4 });
+const vatRates = ["0", "0.055", "0.1", "0.2"];
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "UTC" });
 const sources = { final: "Coût final", quotes: "Devis", retained: "Estimation retenue" };
 const zero = BigInt(0);
@@ -59,12 +64,12 @@ function scaled(input: string, places: number): bigint {
 function lotValues(lot?: Lot) {
   if (!lot) return undefined;
   if (lot.mode === "items") {
-    return [lot.name.trim(), "items", (lot.items ?? []).map(item => [
+    return [lot.name.trim(), "items", vatValue(lot.vat_rate), (lot.items ?? []).map(item => [
       item.id, item.name.trim(), scaled(item.quantity, 3).toString(),
-      item.unit.trim(), scaled(item.unit_price_ht, 2).toString(),
+      item.unit.trim(), scaled(item.unit_price_ht, 2).toString(), vatValue(item.vat_rate),
     ])];
   }
-  return [lot.name.trim(), "total", scaled(lot.amount_ht, 2).toString()];
+  return [lot.name.trim(), "total", scaled(lot.amount_ht, 2).toString(), vatValue(lot.vat_rate), Boolean(lot.prorate_item_vat)];
 }
 
 function euros(cents: bigint) {
@@ -78,11 +83,28 @@ const itemTotal = (item: Item) => (scaled(item.quantity, 3) * scaled(item.unit_p
 const lotTotal = (lot: Lot) => lot.mode === "items" ?
   (lot.items ?? []).reduce((sum, item) => sum + itemTotal(item), zero) : scaled(lot.amount_ht, 2);
 
-function LotRow({ lot, references, onUpdate, onRemove }: {
-  lot: Lot; references: Reference[]; onUpdate: (lot: Lot) => void; onRemove: () => void;
+const vatValue = (rate?: string | null) => rate == null ? "" : String(Number(rate));
+const vatLabel = (rate: string) => percentage.format(Number(rate));
+
+function VatSelect({ label, value, inherited, onChange }: {
+  label: string; value?: string | null; inherited: string; onChange: (rate: string | null) => void;
+}) {
+  const selected = vatValue(value);
+  const options = selected && !vatRates.includes(selected) ? [...vatRates, selected] : vatRates;
+  return <label>{label}
+    <select className="archi-select" value={selected} onChange={event => onChange(event.target.value || null)}>
+      <option value="">{inherited}</option>
+      {options.map(rate => <option key={rate} value={rate}>{vatLabel(rate)}</option>)}
+    </select>
+  </label>;
+}
+
+function LotRow({ lot, projectVat, references, onUpdate, onRemove }: {
+  lot: Lot; projectVat?: string; references: Reference[]; onUpdate: (lot: Lot) => void; onRemove: () => void;
 }) {
   const items = lot.items ?? [];
   const detailed = lot.mode === "items";
+  const lotVat = lot.vat_rate ?? projectVat;
 
   function addItem() {
     onUpdate({ ...lot, mode: "items", items: [...items, {
@@ -97,7 +119,7 @@ function LotRow({ lot, references, onUpdate, onRemove }: {
         <select className="archi-select" value={detailed ? "items" : "total"}
           onChange={event => {
             if (event.target.value === "items" && items.length === 0) addItem();
-            else onUpdate({ ...lot, mode: event.target.value as Lot["mode"] });
+            else onUpdate({ ...lot, mode: event.target.value as Lot["mode"], prorate_item_vat: false });
           }}>
           <option value="total">Montant global</option>
           <option value="items">Postes détaillés</option>
@@ -126,6 +148,24 @@ function LotRow({ lot, references, onUpdate, onRemove }: {
         <input type="number" inputMode="decimal" min="0" max="9999999999999999999999.99" step="0.01"
           required value={lot.amount_ht} onChange={event => onUpdate({ ...lot, amount_ht: event.target.value })} />
       </label>}
+      <details className="estimate-sources lot-vat">
+        <summary>TVA du lot{lot.prorate_item_vat || (detailed && items.some(item => item.vat_rate != null && vatValue(item.vat_rate) !== vatValue(lotVat)))
+          ? " · par poste" : lotVat != null && ` · ${vatLabel(lotVat)}`}</summary>
+        <div className="lot-vat-fields">
+          <VatSelect label="Taux du lot" value={lot.vat_rate} onChange={rate => onUpdate({ ...lot, vat_rate: rate })}
+            inherited={projectVat == null ? "Taux du projet" : `Taux du projet (${vatLabel(projectVat)})`} />
+          {!detailed && lot.prorate_item_vat && <>
+            <p className="fee-hint">La TVA suit la répartition des derniers postes détaillés.</p>
+            <button type="button" className="secondary" onClick={() => onUpdate({ ...lot, prorate_item_vat: false })}>
+              Appliquer le taux du lot au total
+            </button>
+          </>}
+          {detailed && items.map((item, index) => <VatSelect key={item.id} label={`TVA · ${item.name.trim() || `Poste ${index + 1}`}`}
+            value={item.vat_rate} inherited={lotVat == null ? "Taux du lot" : `Taux du lot (${vatLabel(lotVat)})`}
+            onChange={rate => onUpdate({ ...lot, items: items.map(existing => existing.id === item.id
+              ? { ...existing, vat_rate: rate } : existing) })} />)}
+        </div>
+      </details>
       {references.length > 0 && <ul className="lot-references">
         {references.slice(0, 3).map(reference => <li key={reference.id}>{reference.name}
           {reference.date && ` · ${dateFR.format(new Date(reference.date + "T00:00:00Z"))}`} · {(reference.combined_sources ?? [reference.source]).map(source => sources[source]).join(" + ")}</li>)}
@@ -291,7 +331,8 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     }}>
       <fieldset className="work-lots-fields" disabled={busy || conflicts.length > 0}>
         <div className="work-lot-list">
-          {lots.map(lot => <LotRow key={lot.key} lot={lot} references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
+          {lots.map(lot => <LotRow key={lot.key} lot={lot} projectVat={plan.vat_rate}
+            references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
             onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
             onRemove={() => update(lots.filter(existing => existing.key !== lot.key))} />)}
         </div>
