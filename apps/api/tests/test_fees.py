@@ -40,6 +40,26 @@ def test_custom_rate_rounding_and_zero_budget_manual():
     assert result.amount_ht == D(80) and result.amount_ttc == D(88) and result.effective_rate is None
 
 
+@pytest.mark.parametrize("mission,expected,extra", [
+    ("sketch", "2200.00", "0.00"), ("permit", "3850.00", "0.00"),
+    ("project", "10200.00", "3600.00"), ("full", "17000.00", "6000.00"),
+])
+def test_atelier_applies_mission_share_and_selected_supplements(mission, expected, extra):
+    settings = FeeSettings(mission=mission, mode="atelier", atelier={"pool": True, "terrace": True, "permit_share": ".35"})
+    fees = calculate_fees(settings, D(80), D(100000), D(".20"), GRID, "default")
+    assert fees.amount_ht == D(expected) and fees.atelier_breakdown.supplements_ht == D(extra)
+    assert fees.settings.atelier.full_rate == D(".11")
+    assert fees.amount_ttc == D(expected) * D("1.2")
+
+
+def test_atelier_pins_the_proposed_rate_and_preserves_a_fixed_supplement_after_budget_edits():
+    starting = FeeSettings(mission="project", mode="atelier", atelier={"terrace": True})
+    first = calculate_fees(starting, D(80), D(100000), D(".20"), GRID, "default", work_type="heavy_restructuring")
+    assert first.amount_ht == D("7800.00") and first.settings.atelier.full_rate == D(".12")
+    second = calculate_fees(first.settings, D(80), D(120000), D(".20"), GRID, "default")
+    assert second.amount_ht == D("9240.00") and second.atelier_breakdown.supplements_ht == D("600.00")
+
+
 @pytest.mark.parametrize("settings", [
     {"mission": "unknown", "mode": "grid"},
     {"mission": "full", "mode": "rate"},
@@ -86,7 +106,30 @@ def scenario(monkeypatch):
     monkeypatch.setattr(main, "supabase_request", upstream)
     monkeypatch.setattr(main, "save_version", persist)
     api = TestClient(main.app)
-    return lambda data: api.post(URL, headers=HEADERS, json=data), versions, rules, project
+    return lambda data, headers=None: api.post(URL, headers=HEADERS | (headers or {}), json=data), versions, rules, project
+
+
+def test_atelier_default_is_saved_once_and_manual_can_return_to_it(scenario):
+    post, versions, _, _ = scenario
+    web = {"X-Archi-Atelier": "true"}
+    initial = post({}, web).json()
+    assert initial["fees"]["settings"]["mode"] == "atelier" and initial["fees"]["amount_ht"] == "10560.00"
+    assert post({}, web).json() == initial and len(versions) == 1
+    options = initial["fees"]["settings"]["atelier"] | {"pool": True}
+    post({"fee_settings": {"mission": "project", "mode": "manual", "amount_ht": "8000", "atelier": options}})
+    assert post({"manual_price": "1250"}).json()["fees"]["decision_required"]
+    restored = post({"fee_decision": {"choice": "automatic", "budget_ht": "100000"}}).json()
+    assert restored["fees"]["settings"]["mode"] == "atelier"
+    assert restored["fees"]["amount_ht"] == "9600.00"
+    assert versions[0]["result"] == initial
+
+
+def test_existing_estimate_without_fees_is_not_changed_by_opening_it(scenario):
+    post, versions, _, _ = scenario
+    existing = post({}).json()
+    assert "fees" not in existing
+    assert post({}, {"X-Archi-Atelier": "true"}).json() == existing
+    assert len(versions) == 1
 
 
 def test_fee_only_edit_does_not_recalculate_work_tariff(scenario):

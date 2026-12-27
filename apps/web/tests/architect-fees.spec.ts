@@ -18,6 +18,38 @@ const fees = {
   decision_required: false,
 };
 
+test("l’étape estimation propose les honoraires atelier et détaille les suppléments", async ({ page }) => {
+  const defaultTerms = { full_rate: "0.11", permit_share: "0.30", pool: false, terrace: false };
+  let settings = { mission: "full", mode: "atelier", atelier: defaultTerms };
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    expect(route.request().headers()["x-archi-atelier"]).toBe("true");
+    settings = route.request().postDataJSON().fee_settings ?? settings;
+    const share = settings.mission === "project" ? 0.6 : 1;
+    const base = 11000 * share;
+    const extra = settings.atelier?.terrace ? 1000 * share : 0;
+    return route.fulfill({ json: { ...result, budget_ht: "100000.00", fees: { ...fees, settings,
+      amount_ht: (base + extra).toFixed(2), effective_rate: ((base + extra) / 100000).toFixed(3),
+      vat: ((base + extra) * 0.2).toFixed(2), amount_ttc: ((base + extra) * 1.2).toFixed(2),
+      atelier_breakdown: { full_amount_ht: "11000.00", mission_share: String(share),
+        mission_amount_ht: base.toFixed(2), supplements_ht: extra.toFixed(2) },
+    } } });
+  });
+  await page.goto(path);
+  const picker = page.getByRole("combobox", { name: "Mission", exact: true });
+  await expect(picker).toHaveValue("full");
+  await expect(page.locator(".atelier-fee-amount")).toHaveText(/11\s*000,00/);
+  await picker.selectOption("project");
+  await page.getByText("Détail des honoraires", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "Terrasse" }).check();
+  await expect(page.locator(".atelier-fee-amount")).toHaveText(/7\s*200,00/);
+  await expect(page.getByText(/mission choisie.*60/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("honoraires-atelier.png") });
+  await page.getByText("Ajuster les honoraires", { exact: true }).click();
+  await expect(page.getByLabel("Part de la mission jusqu’au permis (%)")).toHaveValue("30");
+});
+
 test("choix de la mission, montant et taux, puis ajustement personnalisé", async ({ page }) => {
   let quote: object = result;
   await page.route(api, (route) => route.fulfill({ json: project }));

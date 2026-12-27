@@ -871,6 +871,7 @@ def correction_history(
 def calculate_initial(
     project_id: UUID, data: CalculateInitial, identity: Annotated[Identity, Depends(require_identity)],
     with_versions: Annotated[bool, Header(alias="X-Archi-Versions")] = False,
+    atelier_default: Annotated[bool, Header(alias="X-Archi-Atelier")] = False,
 ):
     token = identity.token
     criteria = project_criteria(project_id, token)
@@ -963,6 +964,8 @@ def calculate_initial(
 
         existing = ArchitectFees.model_validate(prior["fees"]) if prior.get("fees") else None
         settings = data.fee_settings or (existing.settings if existing else None)
+        if settings is None and last is None and atelier_default:
+            settings = FeeSettings(mission="full", mode="atelier")
         budget = Decimal(snapshot["budget_ht"])
         confirmed_budget = existing.budget_at_confirmation if existing and data.fee_settings is None else None
         if data.fee_decision:
@@ -972,7 +975,8 @@ def calculate_initial(
             ):
                 raise HTTPException(409, {"code": "fee_budget_changed", "message": "Le budget a changé. Actualisez le résultat."})
             if data.fee_decision.choice == "automatic":
-                settings = FeeSettings(mission=settings.mission, mode="grid")
+                settings = FeeSettings(mission=settings.mission, mode="atelier" if settings.atelier is not None else "grid",
+                                       atelier=settings.atelier)
             confirmed_budget = None
         if settings is not None:
             if existing is not None and not recalculate:
@@ -983,6 +987,7 @@ def calculate_initial(
                 bands = [FeeBand.model_validate(band) for band in fee_rules.get("fees", [])]
             snapshot["fees"] = calculate_fees(
                 settings, calculation.area_m2, budget, Decimal(snapshot["vat_rate"]), bands, source, confirmed_budget,
+                work_type=calculation.work_type,
             ).model_dump(mode="json")
         snapshot["vat_override"] = data.vat_rate is not None or override
     except UnresolvedAllocation as exc:
