@@ -521,8 +521,8 @@ a { color: inherit; }
 
 .settings-help-field, .settings-help-label { min-width: 0; }
 .settings-help-field { display: grid; align-content: start; gap: var(--space-1); }
-.settings-help-label { display: flex; align-items: center; gap: var(--space-2); }
-.settings-help { position: relative; display: inline-flex; }
+.settings-help-label { position: relative; display: flex; align-items: center; gap: var(--space-2); }
+.settings-help { display: inline-flex; }
 .settings-help-button {
   display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem;
   min-height: 0; padding: 0; border: 1px solid var(--color-control-border);
@@ -530,13 +530,12 @@ a { color: inherit; }
   font-size: 0.85rem; line-height: 1; cursor: help;
 }
 .settings-help-text {
-  position: absolute; z-index: 5; top: calc(100% + 0.4rem); left: -2rem;
-  width: min(18rem, 72vw); padding: 0.75rem; border: 1px solid var(--color-control-border);
+  position: absolute; z-index: 5; top: 100%; left: 0;
+  width: min(18rem, 100%); box-sizing: border-box; padding: 0.75rem; border: 1px solid var(--color-control-border);
   border-radius: 0.35rem; background: var(--color-background); color: var(--color-text);
   box-shadow: 0 3px 12px #30221930; font-size: 0.9rem; font-weight: 400; line-height: 1.45;
 }
 .settings-help-text[hidden] { display: none; }
 @media (max-width: 42rem) {
   .settings-help-button { min-width: 2rem; min-height: 2rem; }
-  .settings-help-text { left: auto; right: 0; }
 }
