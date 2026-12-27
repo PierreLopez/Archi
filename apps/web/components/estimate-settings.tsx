@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { conditions, finishLevels, workTypes, type WorkCriteria } from "./work-criteria";
 
 type WorkType = NonNullable<WorkCriteria["work_type"]>;
@@ -32,9 +32,9 @@ const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle
 const percent = (value: Amount) => value === "" ? "" : Number((Number(value) * 100).toFixed(4));
 const asRate = (value: string) => value === "" ? "" : (Number(value) / 100).toFixed(6);
 
-function RateInput({ label, value, onChange }: { label?: string; value: Amount; onChange: (value: string) => void }) {
+function RateInput({ id, label, value, onChange }: { id?: string; label?: string; value: Amount; onChange: (value: string) => void }) {
   const [input, setInput] = useState<string>();
-  return <input type="number" inputMode="decimal" min="0" max="100" step="0.0001" required
+  return <input id={id} type="number" inputMode="decimal" min="0" max="100" step="0.0001" required
     aria-label={label} value={input ?? percent(value)} onBlur={() => setInput(undefined)}
     onChange={event => {
       setInput(event.target.value);
@@ -42,8 +42,30 @@ function RateInput({ label, value, onChange }: { label?: string; value: Amount; 
     }} />;
 }
 
-function RateField({ label, value, onChange }: { label: string; value: Amount; onChange: (value: string) => void }) {
-  return <label>{label}<RateInput value={value} onChange={onChange} /></label>;
+function FieldHelp({ label, children }: { label: string; children: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  function close() { setOpen(false); setPinned(false); }
+  return <span className="settings-help" onMouseEnter={() => setOpen(true)}
+    onMouseLeave={() => { if (!pinned) setOpen(false); }}>
+    <button type="button" className="settings-help-button" aria-label={`Aide : ${label}`}
+      aria-expanded={open} aria-controls={id} aria-describedby={id} onFocus={() => setOpen(true)} onBlur={close}
+      onClick={() => { if (pinned) close(); else { setPinned(true); setOpen(true); } }}
+      onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); close(); } }}>?</button>
+    <span id={id} role="tooltip" className="settings-help-text" hidden={!open}>{children}</span>
+  </span>;
+}
+
+function RateField({ label, value, onChange, help }: {
+  label: string; value: Amount; onChange: (value: string) => void; help?: string;
+}) {
+  const id = useId();
+  if (!help) return <label>{label}<RateInput value={value} onChange={onChange} /></label>;
+  return <div className="settings-help-field">
+    <div className="settings-help-label"><label htmlFor={id}>{label}</label><FieldHelp label={label}>{help}</FieldHelp></div>
+    <RateInput id={id} value={value} onChange={onChange} />
+  </div>;
 }
 
 
@@ -107,10 +129,10 @@ function Comparables({ rules, update }: { rules: Settings; update: (next: Settin
   return <>
     <div className="reference-fields">
       <RateField label="TVA par défaut (%)" value={rules.vat_rate} onChange={vat_rate => update({ ...rules, vat_rate })} />
-      <RateField label="Part de la grille (%)" value={rules.grid_weight} onChange={grid_weight => update({ ...rules, grid_weight })} />
+      <RateField label="Part de la grille (%)" help="Poids du tarif de référence en €/m² dans le prix estimé. Avec 70 % de grille, les chantiers similaires comptent pour 30 %. Sans comparable utilisable, la grille compte pour 100 %." value={rules.grid_weight} onChange={grid_weight => update({ ...rules, grid_weight })} />
       <div className="settings-complement"><span>Part des comparables</span>
         <strong>{rules.grid_weight === "" ? "—" : `${Number((100 - Number(percent(rules.grid_weight))).toFixed(4))} %`}</strong></div>
-      <RateField label="Similarité minimale (%)" value={rules.minimum_score} onChange={minimum_score => update({ ...rules, minimum_score })} />
+      <RateField label="Similarité minimale (%)" help="Seuil de ressemblance pour retenir un chantier. Le score combine les critères pondérés ci-dessous. Avec 60 %, un chantier doit atteindre au moins 60 %." value={rules.minimum_score} onChange={minimum_score => update({ ...rules, minimum_score })} />
       <label>Nombre maximal de références<input type="number" inputMode="numeric" min="1" max="5" required
         value={rules.reference_limit} onChange={event => update({ ...rules, reference_limit: event.target.value })} /></label>
     </div>
