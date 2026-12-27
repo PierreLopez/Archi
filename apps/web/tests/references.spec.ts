@@ -127,6 +127,52 @@ test("l’import affiche les références valides et les lignes à corriger", as
   expect(imports).toBe(1);
 });
 
+test("l’import DET permet de vérifier et mémoriser une association de lot", async ({ page }) => {
+  const fileCheck = "a".repeat(64);
+  let confirms = 0;
+  await page.route(/\/api\/references\/import\?format=xlsx/, route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get("preview")) return route.fulfill({ json: {
+      file_check: fileCheck, profile_account: "compte-fictif", lot_names: { electricity: "Électricité", building_services: "CVC, plomberie" },
+      workbook: { profile: "det", sheet: "Récapitulatif", name: "Maison témoin", rows: [
+        { line: 4, label: "Électricité", source: "Récapitulatif!D4", amount_ht: "1600.00", suggestion: "electricity", warning: null },
+        { line: 5, label: "Ventilation / plomberie", source: "Récapitulatif!D5", amount_ht: "2400.00", suggestion: null,
+          warning: "Association à vérifier", ambiguous_code: false },
+      ] },
+    } });
+    expect(query.get("file_check")).toBe(fileCheck);
+    expect(query.getAll("assignment")).toEqual(["4:electricity", "5:building_services"]);
+    confirms += 1;
+    return route.fulfill({ json: { created: 1, duplicates: 0, errors: [] } });
+  });
+  async function analyze() {
+    await page.getByLabel("Fichier CSV ou Excel (.xlsx)").setInputFiles({
+      name: "chantier-test.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("test"),
+    });
+    await page.getByRole("button", { name: "Analyser le fichier" }).click();
+    await expect(page.getByRole("heading", { name: "Vérifier le classeur" })).toBeFocused();
+  }
+  await page.goto("/references/importer");
+  await analyze();
+  const mapping = page.getByRole("combobox", { name: /Ventilation/ });
+  const confirm = page.getByRole("button", { name: "Importer la référence" });
+  await expect(page.getByText(/Récapitulatif!D5.*2\s*400,00/)).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("import-classeur-det.png") });
+  await mapping.selectOption("electricity");
+  await expect(confirm).toBeDisabled();
+  await expect(page.getByRole("alert")).toContainText("même lot");
+  await mapping.selectOption("building_services");
+  await page.getByRole("checkbox", { name: /Réutiliser/ }).check();
+  expect(confirms).toBe(0);
+  await confirm.click();
+  await expect(page.getByRole("status")).toContainText("1 référence importée");
+  await page.reload();
+  await analyze();
+  await expect(mapping).toHaveValue("building_services");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
 test("ouvrir une fiche comparable conserve une modification non enregistrée", async ({ page }) => {
   const projectId = "11111111-1111-1111-1111-111111111111";
   const estimation = `/projets/${projectId}/estimation`;

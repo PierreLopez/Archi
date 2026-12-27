@@ -37,6 +37,8 @@ Les dates suivent le format AAAA-MM-JJ ou JJ/MM/AAAA. Les libellés de travaux, 
 
 Pour un classeur métier organisé en plusieurs feuilles, préparer un CSV avec une ligne par chantier. Associer les lots au catalogue, consigner la feuille et la cellule de chaque montant et vérifier que le périmètre correspond à la surface renseignée. Les marchés signés peuvent alimenter la colonne devis HT. Laisser vides les coûts finaux non confirmés et les montants dont seule la valeur TTC est connue.
 
+Les classeurs reconnaissables de suivi financier DET et d’estimation PRO peuvent aussi être analysés directement. Pour le DET, seuls les montants HT de la colonne des marchés signés alimentent les devis par lot. L’aperçu indique les cellules utilisées et demande un choix pour les associations ambiguës. Les associations confirmées peuvent être réutilisées sur le même navigateur et pour le même compte. Pour le PRO, un budget validé TTC reste visible à titre de repère. La fiche créée conserve les métadonnées disponibles et attend un montant HT. Si le format n’est pas reconnu, utiliser le modèle CSV Archi.
+
 ## Vérifier
 
 ```sh

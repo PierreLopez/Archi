@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatEstimateAmount } from "./estimate-amount";
 import { ReferenceCard, ReferenceDetail, type Reference } from "./reference-detail";
 import { ReferenceForm } from "./reference-form";
+import { ReferenceWorkbook, type WorkbookConfirmation, type WorkbookPreview } from "./reference-workbook";
 
 export type ReferenceView = { view: "list" | "create" | "import" } | { view: "detail"; id: string };
 
@@ -131,6 +132,7 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   const [operation, setOperation] = useState<"preview" | "import">();
   const busy = operation !== undefined;
   const [preview, setPreview] = useState<ImportPreview>();
+  const [workbook, setWorkbook] = useState<WorkbookPreview>();
   const [selected, setSelected] = useState<number[]>([]);
   const [summary, setSummary] = useState<ImportSummary>();
   const [error, setError] = useState<string>();
@@ -148,15 +150,22 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
   useEffect(() => { if (summary) importResult.current?.focus(); }, [summary]);
 
-  async function send(action: "preview" | "import") {
-    if (!file || busy || (action === "import" && !selected.length)) return;
+  async function send(action: "preview" | "import", confirmation?: WorkbookConfirmation) {
+    if (!file || busy || (action === "import" && !confirmation && !selected.length)) return;
     const format = file.name.split(".").pop()?.toLowerCase();
     setError(undefined);
     if (format !== "xlsx" && format !== "csv") { setError("Choisissez un fichier CSV ou Excel .xlsx."); return; }
     setOperation(action);
     const failure = action === "preview" ? "Analyse impossible. Le fichier reste sélectionné." : "Import impossible. Le fichier reste sélectionné.";
     const query = new URLSearchParams({ format });
-    if (action === "preview") query.set("preview", "true");
+    if (action === "preview") {
+      query.set("preview", "true");
+      if (format === "xlsx") query.set("workbook", "true");
+    } else if (workbook && confirmation) {
+      query.set("workbook", "true");
+      query.set("file_check", workbook.file_check);
+      for (const assignment of confirmation.assignments) query.append("assignment", assignment);
+    }
     else for (const line of selected) query.append("line", String(line));
     try {
       const response = await fetch(`/api/references/import?${query}`, {
@@ -168,12 +177,14 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
         setError(typeof payload?.detail === "string" ? payload.detail : failure);
         return;
       }
-      if (action === "preview") {
+      if (action === "preview" && payload.workbook) {
+        setWorkbook(payload);
+      } else if (action === "preview") {
         const analyzed: ImportPreview = payload;
         setSelected(analyzed.rows.filter(row => !row.duplicate && !missingImportFields(row).length).map(row => row.line));
         setPreview(analyzed);
       }
-      else { setSummary(payload); setPreview(undefined); }
+      else { confirmation?.remember(); setSummary(payload); setPreview(undefined); setWorkbook(undefined); }
     } catch {
       setError(failure);
     } finally {
@@ -204,15 +215,17 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
       <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
         <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
           aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
-            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined);
+            setFile(event.target.files?.[0]); setPreview(undefined); setWorkbook(undefined); setSelected([]); setSummary(undefined); setError(undefined);
           }} />
         <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
       </label>
       {file && <span className="reference-file-name">{file.name}</span>}
-      {!preview && !summary && <button type="submit" disabled={!file || busy}>{operation === "preview" ? "Analyse en cours…" : "Analyser le fichier"}</button>}
+      {!preview && !workbook && !summary && <button type="submit" disabled={!file || busy}>{operation === "preview" ? "Analyse en cours…" : "Analyser le fichier"}</button>}
     </form>
     {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
       : error && <p role="alert">{error}</p>}
+    {workbook && <ReferenceWorkbook key={workbook.file_check} result={workbook} busy={busy}
+      onConfirm={confirmation => { void send("import", confirmation); }} />}
     {preview && <section className="reference-import-summary" aria-labelledby="import-preview-title">
       <h2 id="import-preview-title" tabIndex={-1} ref={previewHeading}>Aperçu avant import</h2>
       <p>{ready} {ready === 1 ? "référence à importer" : "références à importer"}
