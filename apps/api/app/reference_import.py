@@ -1,6 +1,7 @@
 """Parse the Archi CSV and Excel reference templates with per-line validation."""
 import csv
 import json
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO, StringIO
@@ -96,6 +97,12 @@ class ImportFormatError(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class ReferenceRow:
+    line: int
+    reference: ReferenceInput
+
+
 def reference_record(reference: ReferenceInput, user_id: str) -> dict:
     def encode(value):
         if isinstance(value, Decimal):
@@ -187,7 +194,7 @@ def line_error(line: int, issue: dict) -> dict:
     return {"line": line, "column": FIELD_COLUMNS.get(field, field), "message": cause}
 
 
-def parse_reference_file(data: bytes, format: Literal["csv", "xlsx"]) -> tuple[list[ReferenceInput], list[dict]]:
+def parse_reference_file(data: bytes, format: Literal["csv", "xlsx"]) -> tuple[list[ReferenceRow], list[dict]]:
     references = []
     errors = []
     try:
@@ -224,7 +231,8 @@ def parse_reference_file(data: bytes, format: Literal["csv", "xlsx"]) -> tuple[l
                         lot, field = LOT_COLUMNS[header]
                         lots.setdefault(lot, {})[field] = cell_value(field, value)
                 try:
-                    references.append(ReferenceInput.model_validate(data_row | {"lot_costs": lots}))
+                    reference = ReferenceInput.model_validate(data_row | {"lot_costs": lots})
+                    references.append(ReferenceRow(line, reference))
                 except ValidationError as exc:
                     errors.extend(line_error(line, issue) for issue in exc.errors())
         finally:

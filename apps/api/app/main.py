@@ -19,7 +19,8 @@ from .estimation import (
 from .corrections import Correction, CorrectionTooLarge, Lot, LotRule, apply_correction, work_vat
 from .fees import ArchitectFees, FeeBand, FeeDecision, FeeSettings, calculate_fees
 from .reference_import import (
-    ALL_LOT_NAMES, LOT_NAMES, MAX_IMPORT_BYTES, ImportFormatError, ReferenceInput, csv_template, parse_reference_file, reference_record,
+    ALL_LOT_NAMES, LOT_NAMES, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, ImportFormatError, ReferenceInput, ReferenceRow,
+    csv_template, parse_reference_file, reference_record,
 )
 from .rule_settings import EstimationRules, PromoteTariff, Recalculate, SaveRules
 from .work_lots import LotPlan, LotSheet, UnresolvedAllocation, apply_lot_sheet, propose_lots
@@ -531,25 +532,61 @@ def create_reference(data: ReferenceInput, identity: Annotated[Identity, Depends
                         status_code=201 if inserted else 200, headers={"Cache-Control": "private, no-store"})
 
 
-def process_reference_import(data: bytes, format: Literal["csv", "xlsx"], identity: Identity):
+def preview_reference_rows(rows: list[ReferenceRow], identity: Identity):
+    if not identity.user_id:
+        raise HTTPException(503, "Aperçu des références indisponible")
+    records = [reference_record(row.reference, identity.user_id) for row in rows]
+    ids = list(dict.fromkeys(record["id"] for record in records))
+    seen = set()
+    for offset in range(0, len(ids), 80):
+        existing = database_rows("cost_references", identity.token, {
+            "select": "id", "id": f"in.({','.join(ids[offset:offset + 80])})",
+        })
+        seen.update(record["id"] for record in existing)
+    preview = []
+    fields = ("name", "municipality", "area_m2", "initial_ht", "retained_ht", "quotes_ht", "final_ht")
+    for row, record in zip(rows, records, strict=True):
+        preview.append({
+            "line": row.line, "duplicate": record["id"] in seen,
+            **{field: record[field] for field in fields},
+            "lot_costs": {key: values for key, values in record["lot_costs"].items()
+                          if any(value is not None for value in values.values())},
+        })
+        seen.add(record["id"])
+    return preview
+
+
+def process_reference_import(
+    data: bytes, format: Literal["csv", "xlsx"], identity: Identity, preview: bool, selected: list[int] | None,
+):
     try:
         valid, errors = parse_reference_file(data, format)
     except ImportFormatError as exc:
         raise HTTPException(422, str(exc)) from exc
-    inserted = insert_references(valid, identity)[1] if valid else 0
+    if preview:
+        return private_json({"rows": preview_reference_rows(valid, identity), "errors": errors,
+                             "lot_names": ALL_LOT_NAMES})
+    if selected is not None:
+        wanted = set(selected)
+        valid = [row for row in valid if row.line in wanted]
+        if len(valid) != len(wanted):
+            raise HTTPException(422, "La sélection comporte une ligne invalide. Analysez à nouveau le fichier.")
+    inserted = insert_references([row.reference for row in valid], identity)[1] if valid else 0
     return private_json({"created": inserted, "duplicates": len(valid) - inserted, "errors": errors})
 
 
 @app.post("/api/references/import", dependencies=[Depends(same_origin)])
 async def import_references(
     request: Request, identity: Annotated[Identity, Depends(require_identity)], format: Literal["csv", "xlsx"],
+    preview: bool = False,
+    line: Annotated[list[Annotated[int, Field(ge=2, le=MAX_IMPORT_ROWS * 4)]] | None, Query(max_length=MAX_IMPORT_ROWS)] = None,
 ):
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_IMPORT_BYTES:
             raise HTTPException(413, "Le fichier ne doit pas dépasser 3 Mo.")
         data.extend(chunk)
-    return await run_in_threadpool(process_reference_import, bytes(data), format, identity)
+    return await run_in_threadpool(process_reference_import, bytes(data), format, identity, preview, line)
 
 
 def estimate_server_rpc(action: str, payload: dict, error: str):
