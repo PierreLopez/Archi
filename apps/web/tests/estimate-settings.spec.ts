@@ -50,7 +50,7 @@ test("modifie les catégories et consulte la version précédente", async ({ pag
   await page.getByLabel("Complète · seuil 1").fill("14.5");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("regles-honoraires.png") });
   await page.getByRole("button", { name: "Comparables", exact: true }).click();
-  await page.getByLabel("Part de la grille (%)").fill("80");
+  await page.getByLabel("Part de la grille (%)", { exact: true }).fill("80");
   await page.getByLabel("TVA par défaut (%)").fill("10");
   await page.getByLabel("Surface", { exact: true }).fill("25");
   await page.getByLabel("Localisation", { exact: true }).fill("5");
@@ -119,4 +119,39 @@ test("un tarif ponctuel devient une règle seulement si la case est cochée", as
   await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
   await expect(page.getByText("Tarif enregistré dans vos règles.")).toBeVisible();
   expect(saves).toBe(1);
+});
+
+
+test("explique la grille et le seuil de similarité", async ({ page }, testInfo) => {
+  await page.route("**/api/settings/rules", route => route.fulfill({ json: { rules, revision: 1, changed_at: date } }));
+  await page.goto("/parametres");
+  await page.getByRole("button", { name: "Comparables", exact: true }).click();
+
+  const gridHelp = page.getByRole("button", { name: "Aide : Part de la grille (%)" });
+  if (testInfo.project.use.hasTouch) {
+    await gridHelp.tap();
+  } else {
+    await gridHelp.focus();
+  }
+  await expect(page.getByText(/Poids du tarif de référence en/)).toBeVisible();
+  await expect(gridHelp).toHaveAttribute("aria-expanded", "true");
+  const box = await page.getByText(/Poids du tarif de référence en/).boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await gridHelp.press("Escape");
+  await expect(page.getByText(/Poids du tarif de référence en/)).toBeHidden();
+
+  if (!testInfo.project.use.hasTouch) {
+    await gridHelp.hover();
+    await page.getByText(/Poids du tarif de référence en/).hover();
+    await expect(page.getByText(/Poids du tarif de référence en/)).toBeVisible();
+    await gridHelp.press("Escape");
+  }
+
+  const scoreHelp = page.getByRole("button", { name: "Aide : Similarité minimale (%)" });
+  await scoreHelp.click();
+  await expect(page.getByText(/Seuil de ressemblance pour retenir un chantier/)).toBeVisible();
+  await scoreHelp.click();
+  await expect(page.getByText(/Seuil de ressemblance pour retenir un chantier/)).toBeHidden();
 });
