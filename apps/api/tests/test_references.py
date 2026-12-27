@@ -217,6 +217,19 @@ def test_pro_workbook_shows_validated_ttc_without_importing_it_as_ht(library):
     assert result["retained_ht"] is None and result["quotes_ht"] is None and result["lot_costs"] == {}
 
 
+def test_det_never_uses_an_ht_column_from_the_next_group(library):
+    client, projects = library
+    content = workbook_bytes([
+        ["Villa fictive"], ["Lot", "Désignation", "Marchés signés", "Montants réglés"],
+        [None, None, "TTC", "HT"], ["1", "Électricité", 120, 35],
+    ])
+    url = "/api/references/import?format=xlsx&workbook=true"
+    preview = client.post(f"{url}&preview=true", content=content, headers=HEADERS).json()
+    assert preview["workbook"]["profile"] == "det" and not preview["workbook"]["rows"] and not projects
+    incorrect = f"{url}&file_check={preview['file_check']}&assignment=4:electricity"
+    assert client.post(incorrect, content=content, headers=HEADERS).status_code == 422 and not projects
+
+
 def test_invalid_files_and_template_do_not_write_references(library):
     client, projects = library
     template = client.get("/api/references/template", headers=HEADERS)

@@ -62,7 +62,9 @@ export function ReferenceWorkbook({ result, busy, onConfirm }: {
         const key = matches[row.line];
         return key && key !== "skip" && !row.ambiguous_code ? [[sourceLabel(row.label), key]] : [];
       }));
-      try { localStorage.setItem(storageKey, JSON.stringify({ ...loadMappings(storageKey), ...next })); } catch {}
+      try { localStorage.setItem(storageKey, JSON.stringify({ ...loadMappings(storageKey), ...next })); } catch {
+        // The confirmed import is independent of browser storage availability.
+      }
     } });
   }
 
@@ -71,8 +73,9 @@ export function ReferenceWorkbook({ result, busy, onConfirm }: {
     <div className="import-preview-card">
       <div className="import-preview-heading">
         <div><h3>{workbook.name}</h3><span>{profiles[workbook.profile]} · {workbook.sheet}</span></div>
-        <span className="import-preview-state" data-state={missing ? "partial" : "ready"}>
-          {missing ? `${missing} ${missing === 1 ? "association à vérifier" : "associations à vérifier"}` : `${assigned.length} ${assigned.length === 1 ? "lot associé" : "lots associés"}`}
+        <span className="import-preview-state" data-state={!assigned.length || missing ? "partial" : "ready"}>
+          {missing ? `${missing} ${missing === 1 ? "association à vérifier" : "associations à vérifier"}`
+            : assigned.length ? `${assigned.length} ${assigned.length === 1 ? "lot associé" : "lots associés"}` : "Montants HT à compléter"}
         </span>
       </div>
       {workbook.area_m2 && <p className="fee-hint">{new Intl.NumberFormat("fr-FR").format(Number(workbook.area_m2))} m² · {workbook.area_source}</p>}

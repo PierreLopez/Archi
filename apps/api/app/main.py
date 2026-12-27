@@ -606,6 +606,8 @@ async def import_references(
     assignment: Annotated[list[Annotated[str, Field(max_length=90)]] | None, Query(max_length=200)] = None,
     file_check: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
 ):
+    if (workbook and (format != "xlsx" or line is not None)) or (not workbook and (assignment or file_check)):
+        raise HTTPException(422, "La sélection ne correspond pas au format du fichier.")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_IMPORT_BYTES:

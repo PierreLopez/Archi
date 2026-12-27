@@ -161,7 +161,7 @@ test("l’import DET permet de vérifier et mémoriser une association de lot", 
   await page.screenshot({ fullPage: true, path: test.info().outputPath("import-classeur-det.png") });
   await mapping.selectOption("electricity");
   await expect(confirm).toBeDisabled();
-  await expect(page.getByRole("alert")).toContainText("même lot");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("même lot");
   await mapping.selectOption("building_services");
   await page.getByRole("checkbox", { name: /Réutiliser/ }).check();
   expect(confirms).toBe(0);

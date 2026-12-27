@@ -76,7 +76,8 @@ def market_rows(cells, start: int, names: list[str], sheet: str) -> list[MarketR
     company_col = names.index("entreprises") if "entreprises" in names else None
     market_col = names.index("marches signes")
     currencies = [label(cell) for cell in cells[start + 1]]
-    acceptable = next((index for index in range(market_col, min(market_col + 3, len(currencies)))
+    next_group = next((index for index in range(market_col + 1, len(names)) if names[index]), len(names))
+    acceptable = next((index for index in range(market_col, min(next_group, market_col + 3))
                        if currencies[index] == "ht"), None)
     if acceptable is None:
         return []
