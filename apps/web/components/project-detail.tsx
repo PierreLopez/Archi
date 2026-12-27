@@ -33,6 +33,7 @@ type CurrentEstimate = {
   area_m2: string;
   fees_ht: string | null;
   fee_pending: boolean;
+  approved_budget?: { name: string | null; budget_ht: string; difference_ht: string };
 };
 export type ProjectRecord = Project & { current_estimate?: CurrentEstimate | null };
 
@@ -55,6 +56,11 @@ function ProjectOverview({ project, workComplete, path }: {
           <dd className="project-overview-unit">{formatEstimateAmount(result.price_per_m2_ht)}/m² HT</dd>
         </dl>
       </div>
+      {result.approved_budget && <dl className="result-tax">
+        <div><dt>Budget validé HT</dt><dd>{formatEstimateAmount(result.approved_budget.budget_ht)}</dd></div>
+        <div><dt>Écart au budget validé</dt><dd>{Number(result.approved_budget.difference_ht) > 0 ? "+" : ""}
+          {formatEstimateAmount(result.approved_budget.difference_ht)}</dd></div>
+      </dl>}
       {Number(result.area_m2) !== Number(project.area_m2) && (
         <p className="source-note">Estimation calculée sur {number.format(Number(result.area_m2))} m².</p>
       )}

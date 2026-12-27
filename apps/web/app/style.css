@@ -449,7 +449,7 @@ a { color: inherit; }
 .history-versions th:nth-child(3) { width: 32%; }
 .history-versions th:last-child { width: 4.75rem; }
 .history-versions td:last-child button { white-space: nowrap; overflow-wrap: normal; }
-.history-versions td, .history-comparison td { overflow-wrap: anywhere; }
+.history-versions tbody th, .history-versions td, .history-comparison td, .history-detail h2 { overflow-wrap: anywhere; }
 .history-detail { margin-top: var(--space-6); }
 .history-detail h2 { font-size: 1.15rem; }
 .history-comparison { table-layout: fixed; }
