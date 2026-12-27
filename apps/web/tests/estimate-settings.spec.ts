@@ -120,3 +120,27 @@ test("un tarif ponctuel devient une règle seulement si la case est cochée", as
   await expect(page.getByText("Tarif enregistré dans vos règles.")).toBeVisible();
   expect(saves).toBe(1);
 });
+
+
+test("explique la grille et le seuil de similarité", async ({ page }, testInfo) => {
+  await page.route("**/api/settings/rules", route => route.fulfill({ json: { rules, revision: 1, changed_at: date } }));
+  await page.goto("/parametres");
+  await page.getByRole("button", { name: "Comparables", exact: true }).click();
+
+  const gridHelp = page.getByRole("button", { name: "Aide : Part de la grille (%)" });
+  if (testInfo.project.use.hasTouch) {
+    await gridHelp.tap();
+  } else {
+    await gridHelp.focus();
+  }
+  await expect(page.getByText(/Poids du tarif de référence en/)).toBeVisible();
+  await expect(gridHelp).toHaveAttribute("aria-expanded", "true");
+  await gridHelp.press("Escape");
+  await expect(page.getByText(/Poids du tarif de référence en/)).toBeHidden();
+
+  const scoreHelp = page.getByRole("button", { name: "Aide : Similarité minimale (%)" });
+  await scoreHelp.click();
+  await expect(page.getByText(/Seuil de ressemblance pour retenir un chantier/)).toBeVisible();
+  await scoreHelp.click();
+  await expect(page.getByText(/Seuil de ressemblance pour retenir un chantier/)).toBeHidden();
+});
