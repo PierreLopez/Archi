@@ -42,7 +42,7 @@ Les suggestions de règles conservent leurs éléments de justification et néce
 
 Le prix provisoire au m² combine la grille et les chantiers similaires selon une pondération configurable. La similarité tient compte du type de travaux, de la gamme, de la surface, de l’état et de la localisation. Sans comparable, utiliser la grille. Sans tarif, proposer une saisie ponctuelle ou une règle par défaut.
 
-Le budget initial est la surface multipliée par le prix au m². Les lots sont initialisés à partir des comparables disponibles ou de pourcentages de secours. Les honoraires dépendent de la surface et de la mission. Les calculs utilisent des montants HT avec un taux de TVA unique par estimation, configurable. Les montants TTC sont affichables et exportables.
+Le budget initial est la surface multipliée par le prix au m². Les lots sont initialisés à partir des comparables disponibles ou de pourcentages de secours. Les honoraires dépendent de la surface et de la mission. Les calculs utilisent des montants HT. La TVA des travaux utilise le taux du poste, du lot ou du projet, dans cet ordre. Les postes d’un lot chiffré globalement sont conservés en historique. La TVA est arrondie par taux avant d’être additionnée au HT. Les taux choisis et le détail du calcul sont conservés dans la version d’estimation.
 
 Les hypothèses initiales de l’US 3 sont stockées dans `default_rules`. La grille comporte 36 combinaisons, avec une TVA par défaut de 20 %. Le calcul applique 70 % de la grille et 30 % des comparables lorsque ceux-ci sont utilisables. Il utilise la grille seule en leur absence et permet un tarif manuel par projet. Les valeurs sont à calibrer avec l’architecte.
 

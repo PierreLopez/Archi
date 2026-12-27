@@ -27,6 +27,40 @@ const plan = {
   },
 };
 
+test("personnaliser la TVA des travaux par lot et par poste", async ({ page }) => {
+  let saved = false;
+  const detailed = { ...sheet[0], mode: "items", items: [{
+    id: "33333333-3333-4333-8333-333333333333", name: "Installation", quantity: "1", unit: "", unit_price_ht: "1000.00",
+  }] };
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    const { lot_sheet } = route.request().postDataJSON();
+    if (lot_sheet) {
+      expect(lot_sheet.lots[0]).toMatchObject({ vat_rate: "0.1", items: [{ vat_rate: "0.055" }] });
+      saved = true;
+    }
+    return route.fulfill({ json: saved ? {
+      ...plan, adjusted: true, vat: "455.00", budget_ttc: "3455.00",
+      vat_breakdown: [{ rate: "0.055", base_ht: "1000.00", vat: "55.00" }, { rate: "0.2", base_ht: "2000.00", vat: "400.00" }],
+      version: { ...baseline, id: "2" },
+    } : { ...plan, lot_options: [detailed, sheet[1]] } });
+  });
+  await page.goto(`${path}/lots`);
+  const lot = page.locator(".work-lot").filter({ hasText: "Électricité" });
+  await lot.locator(":scope > summary").click();
+  await lot.getByText(/^TVA du lot/).click();
+  await lot.getByRole("combobox", { name: "Taux du lot", exact: true }).selectOption("0.1");
+  await lot.getByRole("combobox", { name: "TVA · Installation", exact: true }).selectOption("0.055");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("tva-lot.png") });
+  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.getByText(/3\s*455,00/)).toBeVisible();
+  await page.getByText("Détail de la TVA").click();
+  await expect(page.getByText(/5,5\s*%.*1\s*000,00/)).toBeVisible();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("tva-resultat.png") });
+});
+
 test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis retrouver le résultat", async ({ page }) => {
   let failed: unknown;
   let saved = false;

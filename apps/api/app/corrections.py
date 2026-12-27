@@ -23,6 +23,10 @@ class LotItem(BaseModel):
     quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
     unit: str = Field(default="", max_length=16)
     unit_price_ht: Price
+    vat_rate: Rate | None = None
+
+    def amount_ht(self) -> Decimal:
+        return cents(self.quantity * self.unit_price_ht)
 
 
 class Lot(BaseModel):
@@ -31,9 +35,13 @@ class Lot(BaseModel):
     amount_ht: Budget
     mode: Literal["total", "items"] = "total"
     items: list[LotItem] = Field(default_factory=list, max_length=100)
+    vat_rate: Rate | None = None
+    prorate_item_vat: bool = False
 
     def set_total(self, amount: Decimal):
         if amount != self.amount_ht:
+            if self.mode == "items":
+                self.prorate_item_vat = any(item.vat_rate is not None for item in self.items)
             self.amount_ht = amount
             self.mode = "total"
 
@@ -126,15 +134,45 @@ def apply_correction(
     }
 
 
+def lot_vat_bases(lot: Lot, default_rate: Decimal):
+    lot_rate = lot.vat_rate if lot.vat_rate is not None else default_rate
+    if lot.mode == "items" or lot.prorate_item_vat:
+        bases = [item.amount_ht() for item in lot.items]
+        if sum(bases):
+            if lot.mode == "total":
+                bases = distribute(lot.amount_ht, bases)
+            return [(item.vat_rate if item.vat_rate is not None else lot_rate, base)
+                    for item, base in zip(lot.items, bases, strict=True)]
+    return [(lot_rate, lot.amount_ht)]
+
+
+def work_vat(budget: Decimal, default_rate: Decimal, lots: list[Lot]) -> dict:
+    bases: dict[Decimal, Decimal] = {}
+    accounted = Decimal(0)
+    for lot in lots:
+        for rate, amount in lot_vat_bases(lot, default_rate):
+            bases[rate] = bases.get(rate, Decimal(0)) + amount
+            accounted += amount
+    if accounted != budget or not bases:
+        bases[default_rate] = bases.get(default_rate, Decimal(0)) + budget - accounted
+    # Round once for each rate. Inherited rates group with explicit rates of the same value.
+    lines = [(rate, base, cents(base * rate)) for rate, base in sorted(bases.items()) if base or not budget]
+    vat = sum((tax for _, _, tax in lines), Decimal("0.00"))
+    return {
+        "vat": str(vat), "budget_ttc": str(cents(budget) + vat),
+        "vat_breakdown": [
+            {"rate": str(rate), "base_ht": str(cents(base)), "vat": str(tax)} for rate, base, tax in lines
+        ],
+    }
+
+
 def adjusted_budget(prior: dict, lots: list[Lot], budget: Decimal, area: Decimal) -> dict:
     if budget >= Decimal("1e22"):
         raise CorrectionTooLarge("Budget exceeds the supported range")
-    vat = cents(budget * Decimal(prior["vat_rate"]))
     return prior | {
         "budget_ht": str(cents(budget)),
         "price_per_m2_ht": str(cents(budget / area)),
-        "vat": str(vat),
-        "budget_ttc": str(cents(budget) + vat),
+        **work_vat(budget, Decimal(prior["vat_rate"]), lots),
         "lots": [lot.model_dump(mode="json") for lot in lots],
         "source_unit_price": prior.get("source_unit_price", prior["price_per_m2_ht"]),
         "adjusted": True,

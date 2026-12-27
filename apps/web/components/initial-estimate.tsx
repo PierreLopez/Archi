@@ -14,6 +14,7 @@ type Comparable = {
 };
 type Result = {
   price_per_m2_ht: string; budget_ht: string; vat: string; vat_rate: string; budget_ttc: string;
+  vat_breakdown?: { rate: string; base_ht: string; vat: string }[];
   source: "grid" | "mixed" | "manual"; rule_source: "default" | "personal"; grid_price: string | null;
   comparable_price: string | null; grid_weight: string; comparable_weight: string; comparables: Comparable[];
   fees?: Fees;
@@ -280,9 +281,17 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
 
       </div>
       <dl className="result-tax">
-        <div><dt>TVA ({pct(result.vat_rate)})</dt><dd>{amount(result.vat)}</dd></div>
+        <div><dt>{(result.vat_breakdown?.length ?? 0) > 1 ? "TVA" : `TVA (${pct(result.vat_breakdown?.[0]?.rate ?? result.vat_rate)})`}</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
+      {(result.vat_breakdown?.length ?? 0) > 1 && <details className="estimate-sources">
+        <summary>Détail de la TVA</summary>
+        <dl className="result-tax">
+          {result.vat_breakdown?.map(line => <div key={line.rate}>
+            <dt>{pct(line.rate)} · {amount(line.base_ht)} HT</dt><dd>{amount(line.vat)}</dd>
+          </div>)}
+        </dl>
+      </details>}
       {result.calculation_inputs && <p className="source-note">
         Surface utilisée pour cette version · {new Intl.NumberFormat("fr-FR").format(Number(result.calculation_inputs.area_m2))} m²
         {projectArea != null && Number(projectArea) !== Number(result.calculation_inputs.area_m2) &&
@@ -381,6 +390,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
       </label>}
       <label>TVA (%)<input type="number" inputMode="decimal" step="0.0001" min="0" max="100"
         disabled={busy || correctionDirty} value={vat} onChange={(e) => { setVat(e.target.value); setVatChanged(true); setWorkDirty(true); setChangedSinceRequest(true); }} placeholder="Taux par défaut" /></label>
+      <p className="fee-hint">Taux par défaut des travaux et des honoraires. Ajustez les taux des travaux dans les lots.</p>
       {feeDirty && <p className="fee-hint">Enregistrez ou annulez les modifications d’honoraires avant de changer le budget.</p>}
       <button type="submit" disabled={busy || feeDirty || correctionDirty}>Actualiser l’estimation</button>
       </form>

@@ -38,6 +38,45 @@ def edit(version, lots, comment=""):
     return {"request_id": str(uuid4()), "base_version_id": version, "lots": lots, "comment": comment}
 
 
+def test_vat_follows_item_then_lot_then_project_and_pins_versions(scenario):
+    _, post, versions = scenario
+    initial = post({}).json()
+    lots = [
+        {"key": "electricity", "name": "Électricité", "amount_ht": "0", "mode": "items", "vat_rate": "0.10",
+         "items": [item("Installations", "1", "1000"), item("Équipement", "5", "100") | {"vat_rate": "0.055"}]},
+        {"key": "plumbing", "name": "Plomberie", "amount_ht": "1000"},
+    ]
+    response = post({"lot_sheet": edit(initial["version"]["id"], lots)})
+    assert response.status_code == 200
+    saved = response.json()
+    assert saved["budget_ht"] == "2500.00"
+    assert saved["vat"] == "327.50"
+    assert saved["budget_ttc"] == "2827.50"
+    assert {D(row["rate"]): D(row["base_ht"]) for row in saved["vat_breakdown"]} == {
+        D(".055"): D("500"), D(".1"): D("1000"), D(".2"): D("1000"),
+    }
+    updated = post({"vat_rate": "0.10"}).json()
+    assert updated["vat"] == "227.50"
+    assert versions[-2]["result"]["vat"] == "327.50"
+    correction = {"request_id": str(uuid4()), "base_version_id": updated["version"]["id"],
+                  "target": "budget", "amount_ht": "5000.00"}
+    adjusted = post({"correction": correction}).json()
+    assert adjusted["vat"] == "455.00"
+    assert adjusted["lots"][0]["prorate_item_vat"] is True
+
+
+def test_zero_rate_and_rounding_by_rate():
+    lots = [{"key": key, "name": key, "amount_ht": "0.03", "vat_rate": rate}
+            for key, rate in (("a", "0.1"), ("b", "0.10"), ("c", "0"))]
+    saved = apply_lot_sheet(PRIOR, LotSheet.model_validate(edit(1, lots)), CRITERIA, None)
+    assert saved["vat"] == "0.01"
+    assert saved["budget_ttc"] == "0.10"
+    assert {D(row["rate"]) for row in saved["vat_breakdown"]} == {D(0), D(".10")}
+    lots[0]["vat_rate"] = "1.01"
+    with pytest.raises(ValueError):
+        LotSheet.model_validate(edit(1, lots))
+
+
 def test_reference_priority_weighted_price_and_fallback_residual():
     refs = [
         reference("A", "80", {"electricity": {"final_ht": "4000", "quotes_ht": "6000", "retained_ht": "8000"}}),
