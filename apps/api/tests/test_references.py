@@ -38,7 +38,12 @@ def library(monkeypatch):
         params = kwargs["params"]
         source = [row for owner, row in projects.values() if account == owner]
         if "id" in params:
-            source = [row for row in source if params["id"] == f'eq.{row["id"]}']
+            query = params["id"]
+            if query.startswith("in.("):
+                ids = query.removeprefix("in.(").removesuffix(")").split(",")
+                source = [row for row in source if row["id"] in ids]
+            else:
+                source = [row for row in source if query == f'eq.{row["id"]}']
         return httpx.Response(200, json=source)
 
     monkeypatch.setattr(main, "supabase_request", upstream)
@@ -94,6 +99,37 @@ def test_csv_accepts_good_rows_reports_invalid_ones_and_deduplicates(library):
     assert rows["Atelier"]["retained_ht"] is None
     assert rows["Atelier"]["lot_costs"]["electricity"]["final_ht"] == "0"
     assert client.post("/api/references/import?format=csv", content=csv.encode(), headers=HEADERS).json()["created"] == 0
+
+
+def test_preview_is_read_only_shows_cost_types_and_scopes_duplicates_to_the_account(library):
+    client, projects = library
+    contents = ("nom;surface_m2;commune;budget_retenu_ht;electricity_devis_ht\n"
+                "Atelier fictif;80;Lyon;0;1350\n"
+                "Atelier fictif;80,00;Lyon;0,00;1350\n"
+                "Grange fictive;;Lyon;;\n"
+                "Ligne invalide;-1;Lyon;;\n").encode()
+    url = "/api/references/import?format=csv"
+    preview_url = f"{url}&preview=true"
+    assert client.post(preview_url, content=contents).status_code == 401
+    assert client.post(preview_url, content=contents, headers=HEADERS | {"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    response = client.post(preview_url, content=contents, headers=HEADERS)
+    assert response.status_code == 200 and response.headers["Cache-Control"] == "private, no-store"
+    result = response.json()
+    assert [row["line"] for row in result["rows"]] == [2, 3, 4]
+    assert [row["duplicate"] for row in result["rows"]] == [False, True, False]
+    assert result["rows"][0]["retained_ht"] == "0"
+    assert result["rows"][0]["lot_costs"]["electricity"]["quotes_ht"] == "1350"
+    assert result["rows"][2]["retained_ht"] is None and not result["rows"][2]["lot_costs"]
+    assert result["errors"][0]["line"] == 5
+    assert not projects
+    assert client.post(f"{url}&line=2&line=5", content=contents, headers=HEADERS).status_code == 422
+    assert not projects
+    assert client.post(f"{url}&line=2", content=contents, headers=HEADERS).json()["created"] == 1
+    assert [row["duplicate"] for row in client.post(preview_url, content=contents, headers=HEADERS).json()["rows"]] == [True, True, False]
+    assert client.post(f"{url}&line=4", content=contents, headers=HEADERS).json()["created"] == 1
+    assert all(row["duplicate"] for row in client.post(preview_url, content=contents, headers=HEADERS).json()["rows"])
+    assert not client.post(preview_url, content=contents, headers=OTHER).json()["rows"][0]["duplicate"]
+    assert len(projects) == 2
 
 
 def test_excel_import_uses_first_sheet_and_reports_invalid_values_and_formulas(library):

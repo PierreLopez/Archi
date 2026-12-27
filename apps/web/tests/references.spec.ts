@@ -69,14 +69,28 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
 
 test("l’import affiche les références valides et les lignes à corriger", async ({ page, browserName }) => {
   let attempts = 0;
-  await page.route("**/api/references/import?format=csv", route => {
+  let imports = 0;
+  const errors = [{ line: 3, column: "surface_m2", message: "nombre attendu" }];
+  const first = { line: 2, name: "Maison témoin", municipality: "Bordeaux", area_m2: "90", initial_ht: null,
+    retained_ht: "80000", quotes_ht: null, final_ht: null, duplicate: false,
+    lot_costs: { electricity: { final_ht: null, quotes_ht: "4500", retained_ht: null } },
+  };
+  const partial = { ...first, line: 4, name: "Atelier témoin", municipality: "Nantes", area_m2: null,
+    retained_ht: null, lot_costs: {},
+  };
+  await page.route("**/api/references/import?format=csv&preview=true", route => {
+    if (++attempts === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { rows: [first, partial, { ...first, line: 5, duplicate: true }], errors,
+      lot_names: { electricity: "Électricité" },
+    } });
+  });
+  await page.route(/\/api\/references\/import\?format=csv&line=/, route => {
+    imports += 1;
     expect(route.request().method()).toBe("POST");
+    expect(new URL(route.request().url()).searchParams.getAll("line")).toEqual(["2"]);
     // WebKit's interception does not expose a File body. The browser still opens the native picker.
     if (browserName !== "webkit") expect(route.request().postData()).toContain("Deuxième;vain");
-    if (++attempts === 1) return route.fulfill({ status: 503 });
-    return route.fulfill({ json: { created: 1, duplicates: 1, errors: [
-      { line: 3, column: "surface_m2", message: "nombre attendu" },
-    ] } });
+    return route.fulfill({ json: { created: 1, duplicates: 0, errors } });
   });
   await page.goto("/references/importer");
   await expect(page.getByRole("link", { name: "Télécharger le modèle CSV" })).toHaveAttribute("href", "/api/references/template");
@@ -87,17 +101,30 @@ test("l’import affiche les références valides et les lignes à corriger", as
   ]);
   const fileName = `chantiers-${"renovation".repeat(12)}.csv`;
   await fileChooser.setFiles({
-    name: fileName, mimeType: "text/csv", buffer: Buffer.from("nom;surface_m2\nPremier;90\nDeuxième;vain\nPremier;90"),
+    name: fileName, mimeType: "text/csv", buffer: Buffer.from("nom;surface_m2\nMaison témoin;90\nDeuxième;vain\nAtelier témoin;\nMaison témoin;90"),
   });
-  const submit = page.getByRole("button", { name: "Importer", exact: true });
+  const submit = page.getByRole("button", { name: "Analyser le fichier" });
   await submit.click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Le fichier reste sélectionné");
   await expect(page.getByText(fileName, { exact: true })).toBeVisible();
   await submit.click();
-  await expect(page.getByRole("status")).toHaveText("1 référence importée · 1 doublon ignoré · 1 ligne à corriger");
+  await expect(page.getByRole("heading", { name: "Aperçu avant import" })).toBeFocused();
+  await expect(page.getByText("À compléter", { exact: true })).toBeVisible();
+  await expect(page.getByText("Doublon", { exact: true })).toBeVisible();
+  const incomplete = page.getByRole("checkbox", { name: "Inclure Atelier témoin, ligne 4" });
+  await expect(incomplete).not.toBeChecked();
+  await incomplete.check();
+  await expect(page.getByRole("button", { name: "Importer 2 références" })).toBeEnabled();
   await expect(page.getByText(/Ligne 3.*surface_m2.*nombre attendu/)).toBeVisible();
+  await page.getByText("1 lot renseigné", { exact: true }).first().click();
+  await expect(page.locator(".import-lot-details[open]").getByText(/4\s*500,00/)).toBeVisible();
+  expect(imports).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await page.screenshot({ fullPage: true, path: test.info().outputPath("import-references.png") });
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("apercu-import.png") });
+  await incomplete.uncheck();
+  await page.getByRole("button", { name: "Importer 1 référence" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 référence importée · 1 ligne à corriger");
+  expect(imports).toBe(1);
 });
 
 test("ouvrir une fiche comparable conserve une modification non enregistrée", async ({ page }) => {

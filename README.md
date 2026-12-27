@@ -33,7 +33,9 @@ Ouvrir http://localhost:3000. Santé de l’API : http://localhost:8000/api/he
 
 Dans **Références → Importer un fichier**, télécharger le modèle CSV, puis conserver les en-têtes de la première ligne. L’import accepte les CSV UTF-8 séparés par des points-virgules ou des virgules et la première feuille des classeurs Excel `.xlsx`. Le modèle contient les colonnes de budget HT et les coûts par lot. Seul le nom du chantier est obligatoire. Une cellule vide indique une donnée inconnue. Un zéro renseigne un montant nul.
 
-Les dates suivent le format AAAA-MM-JJ ou JJ/MM/AAAA. Les libellés de travaux, de gamme et d’état suivent ceux du formulaire. L’import accepte jusqu’à 250 références et 3 Mo par fichier. Les lignes valides sont enregistrées, les lignes à corriger sont indiquées et les références identiques du même compte sont ignorées.
+Les dates suivent le format AAAA-MM-JJ ou JJ/MM/AAAA. Les libellés de travaux, de gamme et d’état suivent ceux du formulaire. L’import accepte jusqu’à 250 références et 3 Mo par fichier. **Analyser le fichier** affiche les montants par source, les lots, les doublons et les lignes à corriger. Les références sélectionnées sont enregistrées au clic sur **Importer**. Une référence dont la surface ou le coût global HT manque reste à compléter. Il faut la sélectionner pour l’inclure.
+
+Pour un classeur métier organisé en plusieurs feuilles, préparer un CSV avec une ligne par chantier. Associer les lots au catalogue, consigner la feuille et la cellule de chaque montant et vérifier que le périmètre correspond à la surface renseignée. Les marchés signés peuvent alimenter la colonne devis HT. Laisser vides les coûts finaux non confirmés et les montants dont seule la valeur TTC est connue.
 
 ## Vérifier
 

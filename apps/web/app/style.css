@@ -387,6 +387,20 @@ a { color: inherit; }
 .reference-file-name { min-width: 0; overflow-wrap: anywhere; padding-bottom: var(--space-2); }
 .reference-import-errors { padding-inline-start: var(--space-4); overflow-wrap: anywhere; }
 .reference-import-errors li + li { margin-top: var(--space-2); }
+.import-preview-list { display: grid; gap: var(--space-3); margin: var(--space-3) 0 var(--space-4); padding: 0; list-style: none; }
+.import-preview-card { padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
+.import-preview-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.import-preview-heading h3 { margin: 0; font-size: 1.15rem; }
+.import-preview-heading > div > span { color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.import-inclusion { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; font-size: var(--font-size-sm); }
+.import-inclusion input { width: auto; accent-color: var(--color-accent); }
+.import-preview-state { padding: var(--space-1) var(--space-2); font-weight: 650; font-size: var(--font-size-sm); }
+.import-preview-state[data-state="partial"] { background: var(--color-selection); }
+.import-preview-state[data-state="duplicate"] { color: var(--color-text-muted); border: 1px solid var(--color-border); }
+.import-lot-details { margin-top: var(--space-3); }
+.import-lot-details summary { cursor: pointer; font-weight: 650; }
+.import-lot-details ul { list-style: none; padding: 0; }
+.import-lot-details li { padding: var(--space-2) 0; border-top: 1px solid var(--color-border); }
 .reference-totals { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: var(--space-4) 0; }
 .reference-totals dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .reference-totals dd { margin: 0; font-weight: 700; color: var(--color-accent); }
