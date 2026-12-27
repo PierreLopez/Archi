@@ -532,6 +532,17 @@ def create_reference(data: ReferenceInput, identity: Annotated[Identity, Depends
                         status_code=201 if inserted else 200, headers={"Cache-Control": "private, no-store"})
 
 
+class CommitReferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    references: list[ReferenceInput] = Field(min_length=1, max_length=MAX_IMPORT_ROWS)
+
+
+@app.post("/api/references/import/commit", dependencies=[Depends(same_origin)])
+def commit_references(data: CommitReferences, identity: Annotated[Identity, Depends(require_identity)]):
+    _, inserted = insert_references(data.references, identity)
+    return private_json({"created": inserted, "duplicates": len(data.references) - inserted, "errors": []})
+
+
 def preview_reference_rows(rows: list[ReferenceRow], identity: Identity):
     if not identity.user_id:
         raise HTTPException(503, "Aperçu des références indisponible")
@@ -544,7 +555,7 @@ def preview_reference_rows(rows: list[ReferenceRow], identity: Identity):
         })
         seen.update(record["id"] for record in existing)
     preview = []
-    fields = ("name", "municipality", "area_m2", "initial_ht", "retained_ht", "quotes_ht", "final_ht")
+    fields = tuple(field for field in ReferenceInput.model_fields if field != "lot_costs")
     for row, record in zip(rows, records, strict=True):
         preview.append({
             "line": row.line, "duplicate": record["id"] in seen,
