@@ -161,3 +161,37 @@ test("ouvrir une fiche comparable conserve une modification non enregistrée", a
   await expect(page.getByLabel("TVA (%)")).toHaveValue("18");
   await expect(page.getByRole("link", { name: reference.name })).toBeFocused();
 });
+
+
+test("valide seulement les chantiers sélectionnés et protège les modifications exclues", async ({ page }) => {
+  const rows = [
+    { line: 2, name: "Chantier A", area_m2: "80", retained_ht: "90000", lot_costs: {}, duplicate: false },
+    { line: 3, name: "Chantier B", area_m2: null, retained_ht: null, lot_costs: {}, duplicate: false },
+  ];
+  let commits = 0;
+  await page.route("**/api/references/import?format=csv&preview=true", route =>
+    route.fulfill({ json: { rows, errors: [], lot_names: {} } }));
+  await page.route("**/api/references/import/commit", route => {
+    commits++;
+    expect(route.request().postDataJSON().references).toHaveLength(1);
+    expect(route.request().postDataJSON().references[0].name).toBe("Chantier A");
+    return route.fulfill({ json: { created: 1, duplicates: 0, errors: [] } });
+  });
+  await page.goto("/references/importer");
+  await page.getByLabel("Fichier CSV ou Excel (.xlsx)").setInputFiles({
+    name: "test.csv", mimeType: "text/csv", buffer: Buffer.from("nom\nChantier A\nChantier B"),
+  });
+  await page.getByRole("button", { name: "Analyser le fichier" }).click();
+  const card = page.locator(".import-preview-card").filter({ has: page.getByRole("heading", { name: "Chantier B" }) });
+  await card.getByText("Compléter ou modifier ce chantier").click();
+  await card.getByLabel("Surface (m²)").fill("-1");
+  const include = card.getByRole("checkbox");
+  await expect(include).toBeChecked();
+  await page.getByRole("button", { name: "Importer 2 références" }).click();
+  expect(commits).toBe(0);
+  await include.uncheck();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Importer 1 référence" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 référence importée");
+  expect(commits).toBe(1);
+});
