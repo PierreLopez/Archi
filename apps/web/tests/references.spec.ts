@@ -71,7 +71,7 @@ test("l’import permet de compléter une référence avant validation", async (
   let attempts = 0;
   let imports = 0;
   const errors = [{ line: 3, column: "surface_m2", message: "nombre attendu" }];
-  const first = { line: 2, name: "Maison témoin", municipality: "Bordeaux", area_m2: "90", initial_ht: null,
+  const first = { line: 2, name: "Maison témoin", municipality: "Bordeaux", department: "33", area_m2: "90", initial_ht: null,
     retained_ht: "80000", quotes_ht: null, final_ht: null, duplicate: false,
     work_type: "full_renovation", finish_level: "standard", initial_condition: "fair",
     lot_costs: { electricity: { final_ht: null, quotes_ht: "4500", retained_ht: null } },
@@ -166,7 +166,7 @@ test("ouvrir une fiche comparable conserve une modification non enregistrée", a
 
 test("valide seulement les chantiers sélectionnés et protège les modifications exclues", async ({ page }) => {
   const rows = [
-    { line: 2, name: "Chantier A", area_m2: "80", retained_ht: "90000", municipality: "Lyon",
+    { line: 2, name: "Chantier A", area_m2: "80", retained_ht: "90000", municipality: "Lyon", department: "69",
       work_type: "full_renovation", finish_level: "standard", initial_condition: "fair", lot_costs: {}, duplicate: false },
     { line: 3, name: "Chantier B", area_m2: null, retained_ht: null, lot_costs: {}, duplicate: false },
   ];
