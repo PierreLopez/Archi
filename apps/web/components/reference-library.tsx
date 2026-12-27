@@ -103,7 +103,7 @@ function ReferencePreviewCard({ row, lotNames, checked, onToggle, onChange, busy
   const missing = missingImportFields(row);
   const description = [row.municipality, row.area_m2 && `${areaFormat.format(Number(row.area_m2))} m²`, `Ligne ${row.line}`]
     .filter(Boolean).join(" · ");
-  return <li className="import-preview-card">
+  return <li className="import-preview-card" data-line={row.line}>
     <div className="import-preview-heading">
       <div>
         <h3>{row.name}</h3><span>{description}</span>
@@ -132,7 +132,8 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   const busy = operation !== undefined;
   const [preview, setPreview] = useState<ImportPreview>();
   const [selected, setSelected] = useState<number[]>([]);
-  const [edited, setEdited] = useState(false);
+  const [editedLines, setEditedLines] = useState<number[]>([]);
+  const edited = editedLines.length > 0;
   const [summary, setSummary] = useState<ImportSummary>();
   const [error, setError] = useState<string>();
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -176,12 +177,26 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
 
   function updateRow(line: number, patch: Partial<ImportReference>) {
     setPreview(current => current && ({ ...current, rows: current.rows.map(row => row.line === line ? { ...row, ...patch } : row) }));
-    setEdited(true);
+    setEditedLines(current => current.includes(line) ? current : [...current, line]);
+    setSelected(current => current.includes(line) ? current : [...current, line]);
   }
 
   async function commit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!preview || busy || !selected.length) return;
+    for (const card of event.currentTarget.querySelectorAll<HTMLElement>(".import-preview-card")) {
+      if (!selected.includes(Number(card.dataset.line))) continue;
+      for (const field of card.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")) {
+        if (field.willValidate && !field.validity.valid) {
+          let details = field.closest("details");
+          while (details) { details.open = true; details = details.parentElement?.closest("details") ?? null; }
+          field.reportValidity();
+          return;
+        }
+      }
+    }
+    if (editedLines.some(line => !selected.includes(line)) &&
+        !window.confirm("Les modifications des chantiers décochés seront perdues. Continuer l’import ?")) return;
     const references = preview.rows.filter(row => selected.includes(row.line)).map(row =>
       Object.fromEntries(Object.entries(row).filter(([key]) => key !== "line" && key !== "duplicate")));
     setOperation("import");
@@ -197,7 +212,7 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
         return;
       }
       setSummary({ ...payload, errors: preview.errors });
-      setEdited(false);
+      setEditedLines([]);
       setPreview(undefined);
     } catch {
       setError("Import impossible. Votre saisie reste disponible.");
@@ -224,7 +239,11 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
       <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
         <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
           aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
-            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined); setEdited(false);
+            if (edited && !window.confirm("Changer de fichier effacera les modifications de cet aperçu. Continuer ?")) {
+              event.target.value = "";
+              return;
+            }
+            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined); setEditedLines([]);
           }} />
         <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
       </label>
@@ -240,10 +259,7 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
         {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
       </p>
       <p>Vous pouvez compléter les informations de chaque chantier avant de l’importer.</p>
-      <form method="post" onSubmit={commit} onInvalid={event => {
-        let details = (event.target as HTMLElement).closest("details");
-        while (details) { details.open = true; details = details.parentElement?.closest("details") ?? null; }
-      }}>
+      <form method="post" noValidate onSubmit={commit}>
       {preview.rows.length > 0 && <ul className="import-preview-list">
         {preview.rows.map(row => <ReferencePreviewCard key={row.line} row={row} lotNames={preview.lot_names} busy={busy}
           onChange={patch => updateRow(row.line, patch)} checked={selected.includes(row.line)} onToggle={() => setSelected(current => current.includes(row.line)
