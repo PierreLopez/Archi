@@ -92,12 +92,16 @@ function ImportCosts({ costs }: { costs: Costs & { initial_ht?: string | null } 
   </dl>;
 }
 
+function missingImportFields(row: ImportRow) {
+  return [!row.area_m2 && "Surface", row.final_ht == null && row.quotes_ht == null && row.retained_ht == null && "Budget HT"]
+    .filter(Boolean);
+}
+
 function ReferencePreviewCard({ row, lotNames, checked, onToggle, busy }: {
   row: ImportRow; lotNames: Record<string, string>; checked: boolean; onToggle: () => void; busy: boolean;
 }) {
   const lots = Object.entries(row.lot_costs);
-  const missing = [!row.area_m2 && "Surface", row.final_ht == null && row.quotes_ht == null && row.retained_ht == null && "Budget HT"]
-    .filter(Boolean);
+  const missing = missingImportFields(row);
   const description = [row.municipality, row.area_m2 && `${areaFormat.format(Number(row.area_m2))} m²`, `Ligne ${row.line}`]
     .filter(Boolean).join(" · ");
   return <li className="import-preview-card">
@@ -166,7 +170,7 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
       }
       if (action === "preview") {
         const analyzed: ImportPreview = payload;
-        setSelected(analyzed.rows.filter(row => !row.duplicate).map(row => row.line));
+        setSelected(analyzed.rows.filter(row => !row.duplicate && !missingImportFields(row).length).map(row => row.line));
         setPreview(analyzed);
       }
       else { setSummary(payload); setPreview(undefined); }

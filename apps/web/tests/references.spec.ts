@@ -111,13 +111,17 @@ test("l’import affiche les références valides et les lignes à corriger", as
   await expect(page.getByRole("heading", { name: "Aperçu avant import" })).toBeFocused();
   await expect(page.getByText("À compléter", { exact: true })).toBeVisible();
   await expect(page.getByText("Doublon", { exact: true })).toBeVisible();
+  const incomplete = page.getByRole("checkbox", { name: "Inclure Atelier témoin, ligne 4" });
+  await expect(incomplete).not.toBeChecked();
+  await incomplete.check();
+  await expect(page.getByRole("button", { name: "Importer 2 références" })).toBeEnabled();
   await expect(page.getByText(/Ligne 3.*surface_m2.*nombre attendu/)).toBeVisible();
   await page.getByText("1 lot renseigné", { exact: true }).first().click();
   await expect(page.locator(".import-lot-details[open]").getByText(/4\s*500,00/)).toBeVisible();
   expect(imports).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("apercu-import.png") });
-  await page.getByRole("checkbox", { name: "Inclure Atelier témoin, ligne 4" }).uncheck();
+  await incomplete.uncheck();
   await page.getByRole("button", { name: "Importer 1 référence" }).click();
   await expect(page.getByRole("status")).toHaveText("1 référence importée · 1 ligne à corriger");
   expect(imports).toBe(1);
