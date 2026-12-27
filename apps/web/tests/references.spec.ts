@@ -67,12 +67,13 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
   await page.screenshot({ fullPage: true, path: test.info().outputPath("fiche-reference.png") });
 });
 
-test("l’import affiche les références valides et les lignes à corriger", async ({ page, browserName }) => {
+test("l’import permet de compléter une référence avant validation", async ({ page }) => {
   let attempts = 0;
   let imports = 0;
   const errors = [{ line: 3, column: "surface_m2", message: "nombre attendu" }];
-  const first = { line: 2, name: "Maison témoin", municipality: "Bordeaux", area_m2: "90", initial_ht: null,
+  const first = { line: 2, name: "Maison témoin", municipality: "Bordeaux", department: "33", area_m2: "90", initial_ht: null,
     retained_ht: "80000", quotes_ht: null, final_ht: null, duplicate: false,
+    work_type: "full_renovation", finish_level: "standard", initial_condition: "fair",
     lot_costs: { electricity: { final_ht: null, quotes_ht: "4500", retained_ht: null } },
   };
   const partial = { ...first, line: 4, name: "Atelier témoin", municipality: "Nantes", area_m2: null,
@@ -84,13 +85,14 @@ test("l’import affiche les références valides et les lignes à corriger", as
       lot_names: { electricity: "Électricité" },
     } });
   });
-  await page.route(/\/api\/references\/import\?format=csv&line=/, route => {
+  await page.route("**/api/references/import/commit", route => {
     imports += 1;
     expect(route.request().method()).toBe("POST");
-    expect(new URL(route.request().url()).searchParams.getAll("line")).toEqual(["2"]);
-    // WebKit's interception does not expose a File body. The browser still opens the native picker.
-    if (browserName !== "webkit") expect(route.request().postData()).toContain("Deuxième;vain");
-    return route.fulfill({ json: { created: 1, duplicates: 0, errors } });
+    const { references } = route.request().postDataJSON();
+    expect(references).toHaveLength(2);
+    expect(references[0]).toMatchObject({ name: "Maison témoin", area_m2: "90", retained_ht: "80000" });
+    expect(references[1]).toMatchObject({ name: "Atelier témoin", area_m2: "65", quotes_ht: "72000", work_type: "full_renovation" });
+    return route.fulfill({ json: { created: 2, duplicates: 0, errors: [] } });
   });
   await page.goto("/references/importer");
   await expect(page.getByRole("link", { name: "Télécharger le modèle CSV" })).toHaveAttribute("href", "/api/references/template");
@@ -121,9 +123,13 @@ test("l’import affiche les références valides et les lignes à corriger", as
   expect(imports).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("apercu-import.png") });
-  await incomplete.uncheck();
-  await page.getByRole("button", { name: "Importer 1 référence" }).click();
-  await expect(page.getByRole("status")).toHaveText("1 référence importée · 1 ligne à corriger");
+  const card = page.locator(".import-preview-card").filter({ has: page.getByRole("heading", { name: "Atelier témoin" }) });
+  await card.getByText("Compléter ou modifier ce chantier").click();
+  await card.getByLabel("Surface (m²)").fill("65");
+  await card.getByLabel("Devis artisans HT (€)", { exact: true }).fill("72000");
+  await card.getByLabel("Type de travaux").selectOption("full_renovation");
+  await page.getByRole("button", { name: "Importer 2 références" }).click();
+  await expect(page.getByRole("status")).toHaveText("2 références importées · 1 ligne à corriger");
   expect(imports).toBe(1);
 });
 
@@ -155,4 +161,39 @@ test("ouvrir une fiche comparable conserve une modification non enregistrée", a
   await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel("TVA (%)")).toHaveValue("18");
   await expect(page.getByRole("link", { name: reference.name })).toBeFocused();
+});
+
+
+test("valide seulement les chantiers sélectionnés et protège les modifications exclues", async ({ page }) => {
+  const rows = [
+    { line: 2, name: "Chantier A", area_m2: "80", retained_ht: "90000", municipality: "Lyon", department: "69",
+      work_type: "full_renovation", finish_level: "standard", initial_condition: "fair", lot_costs: {}, duplicate: false },
+    { line: 3, name: "Chantier B", area_m2: null, retained_ht: null, lot_costs: {}, duplicate: false },
+  ];
+  let commits = 0;
+  await page.route("**/api/references/import?format=csv&preview=true", route =>
+    route.fulfill({ json: { rows, errors: [], lot_names: {} } }));
+  await page.route("**/api/references/import/commit", route => {
+    commits++;
+    expect(route.request().postDataJSON().references).toHaveLength(1);
+    expect(route.request().postDataJSON().references[0].name).toBe("Chantier A");
+    return route.fulfill({ json: { created: 1, duplicates: 0, errors: [] } });
+  });
+  await page.goto("/references/importer");
+  await page.getByLabel("Fichier CSV ou Excel (.xlsx)").setInputFiles({
+    name: "test.csv", mimeType: "text/csv", buffer: Buffer.from("nom\nChantier A\nChantier B"),
+  });
+  await page.getByRole("button", { name: "Analyser le fichier" }).click();
+  const card = page.locator(".import-preview-card").filter({ has: page.getByRole("heading", { name: "Chantier B" }) });
+  await card.getByText("Compléter ou modifier ce chantier").click();
+  await card.getByLabel("Surface (m²)").fill("-1");
+  const include = card.getByRole("checkbox");
+  await expect(include).toBeChecked();
+  await page.getByRole("button", { name: "Importer 2 références" }).click();
+  expect(commits).toBe(0);
+  await include.uncheck();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Importer 1 référence" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 référence importée");
+  expect(commits).toBe(1);
 });

@@ -171,3 +171,25 @@ def test_invalid_files_and_template_do_not_write_references(library):
         assert result.status_code == 422
     assert client.post("/api/references/import?format=csv", content=b"a" * (MAX_IMPORT_BYTES + 1), headers=HEADERS).status_code == 413
     assert not projects
+
+
+def test_import_commit_accepts_enriched_references_and_preserves_privacy(library):
+    client, projects = library
+    data = {"references": [{
+        "name": "Atelier complété", "area_m2": "85", "municipality": "Lyon",
+        "work_type": "full_renovation", "finish_level": "standard",
+        "initial_condition": "fair", "quotes_ht": "120000",
+        "lot_costs": {"electricity": {"quotes_ht": "3000"}},
+    }]}
+    url = "/api/references/import/commit"
+    assert client.post(url, json=data).status_code == 401
+    assert client.post(url, json=data, headers=HEADERS | {"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post(url, json={"references": []}, headers=HEADERS).status_code == 422
+    assert client.post(url, json={"references": [{"name": "Invalide", "area_m2": -1}]}, headers=HEADERS).status_code == 422
+    assert not projects
+    result = client.post(url, json=data, headers=HEADERS)
+    assert result.status_code == 200 and result.json()["created"] == 1
+    assert client.post(url, json=data, headers=HEADERS).json()["duplicates"] == 1
+    assert client.get("/api/references", headers=OTHER).json()["references"] == []
+    record = client.get("/api/references", headers=HEADERS).json()["references"][0]
+    assert record["area_m2"] == "85" and record["quotes_ht"] == "120000"
