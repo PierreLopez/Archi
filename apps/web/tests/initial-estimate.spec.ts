@@ -63,6 +63,7 @@ test("absence de tarif et saisie manuelle avec TVA modifiée", async ({ page }) 
   });
   await page.goto(path);
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Aucun tarif");
+  await expect(page.getByRole("link", { name: "Modifier les travaux" })).toHaveAttribute("href", `/projets/${project.id}/travaux`);
   await page.getByLabel("Prix manuel").fill("1500");
   await page.getByLabel("TVA (%)").fill("10");
   await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
@@ -133,6 +134,8 @@ test("critères manquants et estimation non calculée", async ({ page }) => {
   await page.goto(path);
   await expect(page.getByText("Estimation non calculée.")).toBeVisible();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Complétez le type de travaux");
+  await expect(page.getByRole("link", { name: "Reprendre la saisie" })).toHaveAttribute("href", `/projets/${project.id}/travaux`);
+  await expect(page.getByRole("link", { name: "Modifier les travaux" })).toHaveCount(0);
 });
 
 test("changer uniquement le tarif conserve la précision du taux enregistré", async ({ page }) => {

@@ -274,7 +274,8 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   return <section className="estimate-panel" aria-labelledby="estimate-title">
     <div className="estimate-heading">
       <h2 id="estimate-title">Estimation du projet</h2>
-      {result && canEditWork && !correcting && <a href={`/projets/${projectId}/travaux`}>Modifier les travaux</a>}
+      {canEditWork && !correcting && error !== "criteria_missing" &&
+        <a href={`/projets/${projectId}/travaux`}>Modifier les travaux</a>}
     </div>
     <p className="flow-caption">{result?.adjusted && result.version ?
       <>Version du <time dateTime={result.version.created_at}>{dateFR.format(new Date(result.version.created_at))}</time></>
