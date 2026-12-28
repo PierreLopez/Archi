@@ -96,7 +96,7 @@ test("l’ajustement du prix au m² et d’un lot utilise le montant du champ ch
   ]);
 });
 
-test("les actions précèdent les sept lots et l’annulation rend le focus sans écrire", async ({ page }) => {
+test("les actions précèdent les sept lots et l’annulation rend le focus sans écrire", async ({ page, browserName }) => {
   let requests = 0;
   await page.route(api, route => route.fulfill({ json: project }));
   await page.route(`${api}/initial-estimate`, route => {
@@ -131,7 +131,7 @@ test("les actions précèdent les sept lots et l’annulation rend le focus sans
   await expect(title).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Montant à modifier")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab");
   await expect(detail).toBeFocused();
   const cancel = page.getByRole("button", { name: "Annuler" });
   await cancel.press("Enter");
