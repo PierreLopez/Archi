@@ -1,4 +1,5 @@
 import { NavigationGuardBoundary } from "../components/navigation-guard";
+import { WorkspaceSnapshotsProvider } from "../components/workspace-snapshots";
 import type { ReactNode } from "react";
 import "./style.css";
 
@@ -8,5 +9,5 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="fr"><body><NavigationGuardBoundary>{children}</NavigationGuardBoundary></body></html>;
+  return <html lang="fr"><body><NavigationGuardBoundary><WorkspaceSnapshotsProvider>{children}</WorkspaceSnapshotsProvider></NavigationGuardBoundary></body></html>;
 }

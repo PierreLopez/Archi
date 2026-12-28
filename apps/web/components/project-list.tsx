@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "./project-form";
+import { useWorkspaceSnapshots } from "./workspace-snapshots";
 import { projectStatuses, type ProjectStatus } from "./project-status";
 import { readProjectSearch, rememberProjectSearch } from "./session";
 
@@ -25,10 +26,34 @@ function searchable(value: string) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
 }
 
-export function ProjectList({ initialProjects, login }: {
-  initialProjects: ProjectSummary[]; login: string;
+export function ProjectListLoading() {
+  return <>
+    <p className="visually-hidden" role="status">Chargement des projets…</p>
+    <div className="project-list-loading" aria-hidden="true">
+      <div className="project-toolbar">
+        <span className="project-list-placeholder project-list-placeholder-search" />
+        <span className="project-list-placeholder project-list-placeholder-action" />
+      </div>
+      <ul className="project-list">
+        {[1, 2, 3].map(row => <li className="project-list-row" key={row}>
+          <div className="project-identity">
+            <span className="project-list-placeholder project-list-placeholder-name" />
+            <span className="project-list-placeholder project-list-placeholder-address" />
+          </div>
+          <div className="project-facts">
+            {[1, 2, 3, 4].map(column => <span className="project-list-placeholder" key={column} />)}
+          </div>
+          <span className="project-list-placeholder project-list-placeholder-action" />
+        </li>)}
+      </ul>
+    </div>
+  </>;
+}
+
+export function ProjectList({ projects, login }: {
+  projects: ProjectSummary[]; login: string;
 }) {
-  const [projects, setProjects] = useState(initialProjects);
+  const { update, clear } = useWorkspaceSnapshots();
   const [search, setSearch] = useState(readProjectSearch);
   const [target, setTarget] = useState<ProjectSummary>();
   const [savingStatus, setSavingStatus] = useState<string>();
@@ -73,14 +98,15 @@ export function ProjectList({ initialProjects, login }: {
         body: JSON.stringify({ status }),
       });
       if (response.status === 401) {
+        clear();
         window.location.replace(login);
         return;
       }
       if (!response.ok) throw new Error();
       const saved: Pick<ProjectSummary, "status" | "updated_at"> = await response.json();
-      setProjects(rows => {
-        const current = rows.find(row => row.id === project.id);
-        return current ? [{ ...current, ...saved }, ...rows.filter(row => row.id !== project.id)] : rows;
+      update("projects", rows => {
+        const current = rows?.find(row => row.id === project.id);
+        return rows && current ? [{ ...current, ...saved }, ...rows.filter(row => row.id !== project.id)] : rows;
       });
       setNotice({ text: "Statut enregistré." });
     } catch {
@@ -97,6 +123,7 @@ export function ProjectList({ initialProjects, login }: {
     try {
       const response = await fetch(`/api/projects/${target.id}`, { method: "DELETE" });
       if (response.status === 401) {
+        clear();
         window.location.replace(login);
         return;
       }
@@ -104,7 +131,7 @@ export function ProjectList({ initialProjects, login }: {
       if (!response.ok && response.status !== 404) throw new Error();
       focusAfterDeletion.current = true;
       dialog.current?.close();
-      setProjects(rows => rows.filter(row => row.id !== target.id));
+      update("projects", rows => rows?.filter(row => row.id !== target.id));
       setNotice({ text: "Projet supprimé." });
     } catch {
       setDeleteError(true);

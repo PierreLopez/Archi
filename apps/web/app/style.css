@@ -50,6 +50,15 @@ a { color: inherit; }
   border-radius: var(--radius-control); background: var(--color-surface); overflow-wrap: anywhere;
 }
 .project-list-row + .project-list-row { margin-top: var(--space-2); }
+.project-list-loading .project-list-row { min-height: 5.5rem; }
+.project-list-placeholder {
+  display: block; min-width: 0; height: 0.875rem; border-radius: var(--radius-control);
+  background: var(--color-selection);
+}
+.project-list-placeholder-search { flex: 1 1 15rem; max-width: 24rem; height: 2.75rem; }
+.project-list-placeholder-action { width: 9rem; max-width: 100%; height: 2rem; }
+.project-list-placeholder-name { width: 75%; }
+.project-list-placeholder-address { width: 55%; }
 .project-identity { display: grid; gap: var(--space-1); }
 .project-identity a { width: fit-content; font-weight: 700; text-underline-offset: 0.18em; }
 .project-identity span, .project-facts dt, .project-empty-amount, .project-delete { color: var(--color-text-muted); }

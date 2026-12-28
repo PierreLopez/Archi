@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useRef, useState } from "react";
 import { conditions, finishLevels, workTypes } from "./work-criteria";
 
@@ -39,7 +41,7 @@ export function ReferenceFacts({ reference }: { reference: Reference }) {
 export function ReferenceCard({ reference }: { reference: Reference }) {
   const selectedCost = [...costFields].reverse().find(([key]) => reference[key] != null);
   return <li className="reference-card">
-    <div><h2><a href={`/references/${reference.id}`}>{reference.name}</a></h2>
+    <div><h2><Link href={`/references/${reference.id}`}>{reference.name}</Link></h2>
       <ReferenceFacts reference={reference} /></div>
     {selectedCost && <div className="reference-card-price">
       <small>{selectedCost[1]} HT</small><strong>{shown(reference[selectedCost[0]])}</strong>

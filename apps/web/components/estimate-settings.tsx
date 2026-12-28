@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { conditions, finishLevels, workTypes, type WorkCriteria } from "./work-criteria";
+import { useWorkspaceSnapshots } from "./workspace-snapshots";
 
 type WorkType = NonNullable<WorkCriteria["work_type"]>;
 type Finish = NonNullable<WorkCriteria["finish_level"]>;
@@ -20,7 +21,7 @@ type Settings = {
   vat_rate: Amount; grid_weight: Amount; weights: Weights;
   minimum_score: Amount; reference_limit: Amount;
 };
-type RuleSet = { rules: Settings; revision: number; changed_at: string | null };
+export type RuleSet = { rules: Settings; revision: number; changed_at: string | null };
 type History = { versions: RuleSet[]; before: number | null };
 const tabs = [
   ["prices", "Prix au m²"], ["fees", "Honoraires"], ["comparables", "Comparables"], ["lots", "Lots"],
@@ -30,6 +31,7 @@ const missions = [["design", "Conception", "Concep."], ["consultation", "Consult
   ["full", "Complète", "Complète"]] as const;
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
 const percent = (value: Amount) => value === "" ? "" : Number((Number(value) * 100).toFixed(4));
+const loadErrorMessage = "Impossible de charger les règles.";
 const asRate = (value: string) => value === "" ? "" : (Number(value) / 100).toFixed(6);
 
 function RateInput({ label, value, onChange }: { label?: string; value: Amount; onChange: (value: string) => void }) {
@@ -141,7 +143,8 @@ function Lots({ rules, work, update }: { rules: Settings; work: WorkType; update
 }
 
 export function EstimateSettings({ login, onDirtyChange }: { login: string; onDirtyChange: (dirty: boolean) => void }) {
-  const [settings, setSettings] = useState<RuleSet>();
+  const { snapshots: { rules }, startRead, finishRead, update: updateSnapshot, clear } = useWorkspaceSnapshots();
+  const [settings, setSettings] = useState(rules);
   const [historical, setHistorical] = useState<RuleSet>();
   const [history, setHistory] = useState<History>();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -150,25 +153,35 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
   const [tab, setTab] = useState<Tab>("prices");
   const [work, setWork] = useState<WorkType>("full_renovation");
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [pending, setPending] = useState<"loading" | "saving" | undefined>("loading");
+  const busy = Boolean(pending);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
 
   const read = useCallback(async (signal?: AbortSignal) => {
-    setBusy(true);
+    setPending("loading");
     setError(undefined);
+    const readVersion = startRead("rules");
     try {
       const response = await fetch("/api/settings/rules", { signal, cache: "no-store" });
-      if (response.status === 401) { window.location.replace(login); return; }
+      if (signal?.aborted) return;
+      if (response.status === 401) { clear(); window.location.replace(login); return; }
+      if (response.status === 403) {
+        updateSnapshot("rules", () => undefined);
+        setSettings(undefined);
+      }
       if (!response.ok) throw new Error();
-      setSettings(await response.json());
+      const data: RuleSet = await response.json();
+      if (signal?.aborted) return;
+      finishRead("rules", readVersion, data);
+      setSettings(data);
       setDirty(false);
     } catch {
-      if (!signal?.aborted) setError("Impossible de charger les règles.");
+      if (!signal?.aborted) setError(loadErrorMessage);
     } finally {
-      if (!signal?.aborted) setBusy(false);
+      if (!signal?.aborted) setPending(undefined);
     }
-  }, [login]);
+  }, [login, startRead, finishRead, updateSnapshot, clear]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -209,14 +222,15 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!settings || busy || historical) return;
-    setBusy(true);
+    setPending("saving");
     setError(undefined);
+    const saveVersion = startRead("rules");
     try {
       const response = await fetch("/api/settings/rules", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ base_revision: settings.revision, rules: settings.rules }),
       });
-      if (response.status === 401) { setError("session"); return; }
+      if (response.status === 401) { clear(); setError("session"); return; }
       const payload = await response.json().catch(() => undefined);
       if (response.status === 409) { setError("conflict"); return; }
       if (!response.ok) {
@@ -226,6 +240,7 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
           (response.status === 422 ? "Vérifiez les seuils, tarifs et pourcentages dans les onglets." : "Enregistrement impossible. Les modifications restent disponibles."));
         return;
       }
+      finishRead("rules", saveVersion, payload);
       setSettings(payload);
       setSaved(true);
       setDirty(false);
@@ -234,7 +249,7 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
     } catch {
       setError("Enregistrement impossible. Les modifications restent disponibles.");
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   }
 
@@ -250,7 +265,8 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
         }}>Charger la dernière version</button>
       </> : error && <>
         <p role="alert">{error}</p>
-        {!selected && <button className="secondary" type="button" onClick={() => { void read(); }}>Réessayer</button>}
+        {error === loadErrorMessage && <button className="secondary" type="button" disabled={busy || dirty}
+          onClick={() => { void read(); }}>Réessayer</button>}
       </>}
     {selected && <>
       <p className="flow-caption">
@@ -274,7 +290,7 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
           {tab === "comparables" && <Comparables rules={selected.rules} update={update} />}
           {tab === "lots" && <Lots rules={selected.rules} work={work} update={update} />}
           {!historical && <div className="flow-actions">
-            <button type="submit" disabled={!dirty || error === "conflict"}>{busy ? "Enregistrement…" : "Enregistrer les règles"}</button>
+            <button type="submit" disabled={!dirty || error === "conflict"}>{pending === "saving" ? "Enregistrement…" : "Enregistrer les règles"}</button>
           </div>}
         </fieldset>
       </form>
