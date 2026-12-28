@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAutosave } from "./autosave";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 export const workTypes = [
   ["refresh", "Rafraîchissement"],
@@ -98,38 +99,46 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
 
   const canContinue = fields.every(({ key }) => values[key]) && ["idle", "saved"].includes(status);
 
-  return <div ref={form} className="criteria-form">
-    {fields.map((field) => <fieldset className="property-options" data-criterion={field.key} key={field.key}>
-      <legend>{field.name}</legend>
-      <div>
-        {field.options.map(([value, label]) => <label key={value}>
-          <input type="radio" name={field.key} value={value} checked={values[field.key] === value}
-            onChange={() => choose(field.key, value)} />
-          <span className={`choice-symbol ${field.symbol}`} aria-hidden="true" />
-          <span>{label}</span>
-        </label>)}
+  return <div ref={form} className="criteria-form workspace-stack">
+    <WorkspaceScroll label="Critères des travaux">
+      <h2>Décrire les travaux</h2>
+      <p className="flow-caption">Étape 2 sur 4</p>
+      <div className="criteria-fields">
+        {fields.map((field) => <fieldset className="property-options" data-criterion={field.key} key={field.key}>
+          <legend>{field.name}</legend>
+          <div>
+            {field.options.map(([value, label]) => <label key={value}>
+              <input type="radio" name={field.key} value={value} checked={values[field.key] === value}
+                onChange={() => choose(field.key, value)} />
+              <span className={`choice-symbol ${field.symbol}`} aria-hidden="true" />
+              <span>{label}</span>
+            </label>)}
+          </div>
+        </fieldset>)}
       </div>
-    </fieldset>)}
-    {status === "pending" && <p role="status">Enregistrement en attente…</p>}
-    {status === "saving" && <p role="status">Enregistrement…</p>}
-    {status === "saved" && <p role="status">Critères enregistrés.</p>}
-    {status === "expired" && <>
-      <p role="alert">Votre session a expiré. Vos choix restent affichés mais ne sont pas enregistrés.</p>
-      <a href={login}>Se reconnecter</a>
-    </>}
-    {status === "error" && <>
-      <p role="alert">Enregistrement impossible. Vos choix restent affichés.</p>
-      <button type="button" className="secondary" onClick={() => { void save(); }}>Réessayer</button>
-    </>}
-    <div className="flow-actions">
-      <button type="button" className="secondary" disabled={!canContinue}
-        onClick={() => router.push(`/projets/${projectId}/lots`)}>
-        Détailler les lots
-      </button>
-      <button type="button" disabled={!canContinue}
-        onClick={() => router.push(`/projets/${projectId}/estimation`)}>
-        Estimer maintenant <span aria-hidden="true">→</span>
-      </button>
-    </div>
+    </WorkspaceScroll>
+    <footer className="workspace-footer">
+      {status === "pending" && <p role="status">Enregistrement en attente…</p>}
+      {status === "saving" && <p role="status">Enregistrement…</p>}
+      {status === "saved" && <p role="status">Critères enregistrés.</p>}
+      {status === "expired" && <>
+        <p role="alert">Votre session a expiré. Vos choix restent affichés mais ne sont pas enregistrés.</p>
+        <a href={login}>Se reconnecter</a>
+      </>}
+      {status === "error" && <>
+        <p role="alert">Enregistrement impossible. Vos choix restent affichés.</p>
+        <button type="button" className="secondary" onClick={() => { void save(); }}>Réessayer</button>
+      </>}
+      <div className="flow-actions">
+        <button type="button" className="secondary" disabled={!canContinue}
+          onClick={() => router.push(`/projets/${projectId}/lots`)}>
+          Détailler les lots
+        </button>
+        <button type="button" disabled={!canContinue}
+          onClick={() => router.push(`/projets/${projectId}/estimation`)}>
+          Estimer maintenant <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </footer>
   </div>;
 }

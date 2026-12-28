@@ -11,6 +11,30 @@ const estimated = {
   budget_ht: "185500.50", fees_ht: "0.00", updated_at: "2026-12-22T11:00:00Z",
 };
 
+test("une longue liste défile sans déplacer la recherche ni la navigation", async ({ page }) => {
+  const projects = Array.from({ length: 24 }, (_, index) => ({
+    ...draft, id: `project-${index + 1}`, name: `Projet témoin ${index + 1}`,
+  }));
+  await page.route("**/api/projects", route => route.fulfill({ json: projects }));
+  await page.goto("/projets");
+  const list = page.getByRole("region", { name: "Liste des projets" });
+  const toolbar = page.getByRole("searchbox", { name: "Rechercher un projet" });
+  const navigation = page.getByText("Archi", { exact: true });
+  await expect(list.getByRole("listitem")).toHaveCount(24);
+  const searchPosition = await toolbar.boundingBox();
+  const navigationPosition = await navigation.boundingBox();
+  await page.screenshot({ path: test.info().outputPath("projets-liste-longue.png") });
+
+  await list.press("End");
+  await expect(list.getByRole("link", { name: "Projet témoin 24" })).toBeInViewport();
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  expect(await toolbar.boundingBox()).toEqual(searchPosition);
+  expect(await navigation.boundingBox()).toEqual(navigationPosition);
+  await expect(page.getByRole("link", { name: "Créer un projet" })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
+  await page.screenshot({ path: test.info().outputPath("projets-liste-en-bas.png") });
+});
+
 test("lire les montants, rechercher et retrouver le filtre au retour", async ({ page }) => {
   await page.route("**/api/projects", route => route.fulfill({ json: [estimated, draft] }));
   await page.route(`**/api/projects/${draft.id}/overview`, route => route.fulfill({ json: { ...draft, current_estimate: null } }));

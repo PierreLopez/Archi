@@ -27,6 +27,39 @@ const plan = {
   },
 };
 
+test("le total et l’action des lots restent à portée sur une liste longue", async ({ page }, testInfo) => {
+  if (testInfo.project.use.isMobile) await page.setViewportSize({ width: 320, height: 568 });
+  const lots = Array.from({ length: 20 }, (_, index) => ({
+    ...sheet[0], key: `lot-${index + 1}`, name: `Lot témoin ${index + 1}`,
+  }));
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: { ...plan, lot_options: lots } }));
+  await page.goto(`${path}/lots`);
+  const list = page.getByRole("region", { name: "Lots et postes de travaux" });
+  const next = page.getByRole("button", { name: "Voir l’estimation" });
+  const budget = page.getByText("Budget travaux HT", { exact: true });
+  const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
+  await expect(next).toBeInViewport({ ratio: 1 });
+  await expect(budget).toBeInViewport({ ratio: 1 });
+  await expect(steps).toBeInViewport({ ratio: 1 });
+  const nextPosition = await next.boundingBox();
+
+  const last = list.getByText("Lot témoin 20", { exact: true });
+  await list.press("End");
+  await expect(last).toBeInViewport();
+  await last.click();
+  const amount = list.getByRole("spinbutton", { name: "Montant du lot HT" });
+  await amount.click();
+  await amount.fill("850");
+  const save = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(budget).toBeInViewport({ ratio: 1 });
+  expect((await save.boundingBox())?.y).toBe(nextPosition?.y);
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
+  await page.screenshot({ path: test.info().outputPath("lots-chiffres-en-bas.png") });
+});
+
 test("personnaliser la TVA des travaux par lot et par poste", async ({ page }) => {
   let saved = false;
   const detailed = { ...sheet[0], mode: "items", items: [{

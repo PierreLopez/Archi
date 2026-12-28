@@ -94,6 +94,7 @@ test("recharger une URL de projet et retrouver la liste avec le filtre", async (
   await expect(page.getByRole("heading", { name: project.name, exact: true })).toBeVisible();
   await openNavigation(page);
   await expect(navigation(page).getByRole("link", { name: "Projets", exact: true })).toHaveAttribute("aria-current", "location");
+  if (await menu(page).isVisible()) await menu(page).press("Escape");
   await page.getByRole("link", { name: "Retour aux projets" }).click();
   await expect(search).toHaveValue("verriere");
 });

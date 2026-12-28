@@ -8,6 +8,7 @@ import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSetti
 
 import { ReferenceDialog } from "./reference-detail";
 import { CorrectionForm, CorrectionHistory, type Correction, type Version } from "./estimate-corrections";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 type Comparable = {
   id: string; name: string; date: string | null;
@@ -178,6 +179,12 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   const lastOptions = useRef<Options>({});
   const [feeDirty, setFeeDirty] = useState(false);
   const [correcting, setCorrecting] = useState(false);
+  const correctionTitle = useRef<HTMLHeadingElement>(null);
+  const adjustBudget = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (correcting) correctionTitle.current?.focus();
+  }, [correcting]);
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [workDirty, setWorkDirty] = useState(false);
   const [changedSinceRequest, setChangedSinceRequest] = useState(false);
@@ -279,7 +286,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   const genericError = error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed", "draft_changed"].includes(error);
   const retryCorrection = genericError && lastOptions.current.correction;
 
-  return <section className="estimate-panel" aria-labelledby="estimate-title">
+  const content = <>
     <div className="estimate-heading">
       <h2 id="estimate-title">Estimation du projet</h2>
       {canEditWork && !correcting && error !== "criteria_missing" &&
@@ -381,13 +388,8 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
         </li>)}</ul>
       </section>}
       {result.version && <>
-        {!correcting && <div className="fee-form-actions">
-          <button className="secondary" type="button" disabled={busy || feeDirty || workDirty}
-            onClick={() => { setCorrecting(true); }}>Ajuster le budget</button>
-          <Link className="action" href={`/projets/${projectId}/lots`} onNavigate={confirmNavigation}>Affiner par lot <span aria-hidden="true">→</span></Link>
-        </div>}
         {correcting && <section className="estimate-sources correction-editor" aria-labelledby="correction-title">
-          <h2 id="correction-title">Ajuster le budget</h2>
+          <h2 id="correction-title" tabIndex={-1} ref={correctionTitle}>Ajuster le budget</h2>
           {retryCorrection && <>
             <p role="alert">La version n’a pas pu être enregistrée. Les données saisies restent disponibles.</p>
             <button type="button" className="secondary" disabled={busy || changedSinceRequest}
@@ -399,7 +401,12 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
           <CorrectionForm version={result.version} lots={result.lot_conflict ? [] : result.lot_options ?? []} disabled={busy || feeDirty || workDirty || error === "draft_changed"}
             onChange={() => { setCorrectionDirty(true); setChangedSinceRequest(true); }}
             onSave={(correction) => { void calculate({ correction }); }}
-            onCancel={() => { setCorrecting(false); setCorrectionDirty(false); setChangedSinceRequest(true); }} />
+            onCancel={() => {
+              setCorrecting(false);
+              setCorrectionDirty(false);
+              setChangedSinceRequest(true);
+              requestAnimationFrame(() => adjustBudget.current?.focus());
+            }} />
         </section>}
         <CorrectionHistory key={result.version.id} current={result.version.id} projectId={projectId} amount={amount} />
         <Link className="reference-back" href={`/projets/${projectId}/historique`} onNavigate={confirmNavigation}>Voir toutes les versions</Link>
@@ -451,5 +458,16 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       <button type="submit" disabled={busy || feeDirty || correctionDirty}>Actualiser l’estimation</button>
       </form>
     </details>}
+  </>;
+
+  return <section className="estimate-panel workspace-stack" aria-labelledby="estimate-title">
+    <WorkspaceScroll label="Résultat de l’estimation">{content}</WorkspaceScroll>
+    {result?.version && !correcting && <footer className="workspace-footer">
+      <div className="fee-form-actions">
+        <button ref={adjustBudget} className="secondary" type="button" disabled={busy || feeDirty || workDirty}
+          onClick={() => setCorrecting(true)}>Ajuster le budget</button>
+        <Link className="action" href={`/projets/${projectId}/lots`} onNavigate={confirmNavigation}>Affiner par lot <span aria-hidden="true">→</span></Link>
+      </div>
+    </footer>}
   </section>;
 }

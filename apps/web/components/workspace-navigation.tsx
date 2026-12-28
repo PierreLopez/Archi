@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ConfirmNavigation } from "./navigation-guard";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const sections = {
   projects: { path: "/projets", label: "Projets", icon: "folder-icon" },
@@ -19,8 +19,18 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut, co
 }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
 
-  return <aside className="sidebar" onKeyDown={event => {
+  useEffect(() => {
+    if (!expanded) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !sidebar.current?.contains(event.target)) setExpanded(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [expanded]);
+
+  return <aside ref={sidebar} className="sidebar" onKeyDown={event => {
     if (event.key !== "Escape" || !expanded || !toggle.current?.getClientRects().length) return;
     event.preventDefault();
     setExpanded(false);
@@ -39,7 +49,10 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut, co
         aria-current={key === section ? (atRoot ? "page" : "location") : undefined}>
         <span className={item.icon} aria-hidden="true" />{item.label}
       </Link>)}
+      <button type="button" className="secondary workspace-sign-out workspace-sign-out-in-menu"
+        disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
     </nav>
-    <button type="button" className="secondary workspace-sign-out" disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
+    <button type="button" className="secondary workspace-sign-out workspace-sign-out-direct"
+      disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
   </aside>;
 }

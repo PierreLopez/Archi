@@ -216,13 +216,11 @@ export function Workspace({ projectId, children, create = false, references, set
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
       {projectListView && <h1>Projets</h1>}
       {!project && feedback}
-      {create && createReady && <div className="estimate-flow">
-            <EstimateSteps active="project" />
-            <h1>Nouvelle estimation</h1>
-            <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
-            <ProjectForm login={login} onDirtyChange={setUnsaved}
-              onSaved={saved => router.replace(`/projets/${saved.id}/travaux`)} />
-          </div>}
+      {create && createReady && <div className="estimate-flow workspace-stack">
+        <div className="workspace-chrome"><EstimateSteps active="project" /></div>
+        <ProjectForm login={login} onDirtyChange={setUnsaved}
+          onSaved={saved => router.replace(`/projets/${saved.id}/travaux`)} />
+      </div>}
       {projectListView && projects && <ProjectList projects={projects} login={login} />}
       {lotAccess === "checking" && <p role="status">Vérification de l’accès au projet…</p>}
       {lotAccess === "unavailable" && <>

@@ -6,6 +6,7 @@ import type { Project } from "./project-form";
 import { useWorkspaceSnapshots } from "./workspace-snapshots";
 import { projectStatuses, type ProjectStatus } from "./project-status";
 import { readProjectSearch, rememberProjectSearch } from "./session";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 export type ProjectSummary = Project & {
   status: ProjectStatus;
@@ -29,23 +30,25 @@ function searchable(value: string) {
 export function ProjectListLoading() {
   return <>
     <p className="visually-hidden" role="status">Chargement des projets…</p>
-    <div className="project-list-loading" aria-hidden="true">
+    <div className="project-list-loading workspace-stack" aria-hidden="true">
       <div className="project-toolbar">
         <span className="project-list-placeholder project-list-placeholder-search" />
         <span className="project-list-placeholder project-list-placeholder-action" />
       </div>
-      <ul className="project-list">
-        {[1, 2, 3].map(row => <li className="project-list-row" key={row}>
-          <div className="project-identity">
-            <span className="project-list-placeholder project-list-placeholder-name" />
-            <span className="project-list-placeholder project-list-placeholder-address" />
-          </div>
-          <div className="project-facts">
-            {[1, 2, 3, 4].map(column => <span className="project-list-placeholder" key={column} />)}
-          </div>
-          <span className="project-list-placeholder project-list-placeholder-action" />
-        </li>)}
-      </ul>
+      <div className="workspace-scroll">
+        <ul className="project-list">
+          {[1, 2, 3].map(row => <li className="project-list-row" key={row}>
+            <div className="project-identity">
+              <span className="project-list-placeholder project-list-placeholder-name" />
+              <span className="project-list-placeholder project-list-placeholder-address" />
+            </div>
+            <div className="project-facts">
+              {[1, 2, 3, 4].map(column => <span className="project-list-placeholder" key={column} />)}
+            </div>
+            <span className="project-list-placeholder project-list-placeholder-action" />
+          </li>)}
+        </ul>
+      </div>
     </div>
   </>;
 }
@@ -144,52 +147,56 @@ export function ProjectList({ projects, login }: {
   }
 
   return <>
-    <div className="project-toolbar">
-      {(projects.length > 0 || search) && <label>
-        Rechercher un projet
-        <input ref={searchInput} type="search" value={search} maxLength={200} placeholder="Nom du projet"
-          onChange={event => changeSearch(event.target.value)} />
-      </label>}
-      <Link ref={createLink} className="action" href="/projets/nouveau">Créer un projet</Link>
+    <div className="workspace-chrome">
+      <div className="project-toolbar">
+        {(projects.length > 0 || search) && <label>
+          Rechercher un projet
+          <input ref={searchInput} type="search" value={search} maxLength={200} placeholder="Nom du projet"
+            onChange={event => changeSearch(event.target.value)} />
+        </label>}
+        <Link ref={createLink} className="action" href="/projets/nouveau">Créer un projet</Link>
+      </div>
+      {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </div>
-    {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-    {projects.length === 0 ? <p>Aucun projet enregistré.</p> : visible.length === 0 ? <>
-      <p role="status">Aucun projet trouvé.</p>
-      <button type="button" className="secondary" onClick={() => { changeSearch(""); searchInput.current?.focus(); }}>
-        Effacer la recherche
-      </button>
-    </> : <ul className="project-list">
-      {visible.map(project => <li className="project-list-row" key={project.id}>
-        <div className="project-identity">
-          <Link href={`/projets/${project.id}`}>{project.name}</Link>
-          <span>{project.address}</span>
-        </div>
-        <dl className="project-facts">
-          <div><dt>Surface</dt><dd>{number.format(Number(project.area_m2))} m²</dd></div>
-          <div><dt>Budget retenu</dt><dd>{amount(project.budget_ht)}</dd></div>
-          <div><dt>Honoraires</dt><dd>{amount(project.fees_ht)}</dd></div>
-          <div><dt>Modifié le</dt><dd>{project.updated_at
-            ? <time dateTime={project.updated_at}>{date.format(new Date(project.updated_at))}</time> : "—"}</dd></div>
-        </dl>
-        <div className="project-row-actions">
-          <select className="archi-select" aria-label={`Statut de ${project.name}`}
-            value={project.status ?? "draft"} disabled={Boolean(savingStatus)}
-            onChange={event => void changeStatus(project, event.target.value as ProjectStatus, event.currentTarget)}>
-            {Object.entries(projectStatuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-          </select>
-          <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
-            disabled={savingStatus === project.id}
-            onClick={event => {
-              deleteTrigger.current = event.currentTarget;
-              setTarget(project);
-              setDeleteError(false);
-              dialog.current?.showModal();
-            }}>
-            Supprimer
-          </button>
-        </div>
-      </li>)}
-    </ul>}
+    <WorkspaceScroll label="Liste des projets">
+      {projects.length === 0 ? <p>Aucun projet enregistré.</p> : visible.length === 0 ? <>
+        <p role="status">Aucun projet trouvé.</p>
+        <button type="button" className="secondary" onClick={() => { changeSearch(""); searchInput.current?.focus(); }}>
+          Effacer la recherche
+        </button>
+      </> : <ul className="project-list">
+        {visible.map(project => <li className="project-list-row" key={project.id}>
+          <div className="project-identity">
+            <Link href={`/projets/${project.id}`}>{project.name}</Link>
+            <span>{project.address}</span>
+          </div>
+          <dl className="project-facts">
+            <div><dt>Surface</dt><dd>{number.format(Number(project.area_m2))} m²</dd></div>
+            <div><dt>Budget retenu</dt><dd>{amount(project.budget_ht)}</dd></div>
+            <div><dt>Honoraires</dt><dd>{amount(project.fees_ht)}</dd></div>
+            <div><dt>Modifié le</dt><dd>{project.updated_at
+              ? <time dateTime={project.updated_at}>{date.format(new Date(project.updated_at))}</time> : "—"}</dd></div>
+          </dl>
+          <div className="project-row-actions">
+            <select className="archi-select" aria-label={`Statut de ${project.name}`}
+              value={project.status ?? "draft"} disabled={Boolean(savingStatus)}
+              onChange={event => void changeStatus(project, event.target.value as ProjectStatus, event.currentTarget)}>
+              {Object.entries(projectStatuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            </select>
+            <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
+              disabled={savingStatus === project.id}
+              onClick={event => {
+                deleteTrigger.current = event.currentTarget;
+                setTarget(project);
+                setDeleteError(false);
+                dialog.current?.showModal();
+              }}>
+              Supprimer
+            </button>
+          </div>
+        </li>)}
+      </ul>}
+    </WorkspaceScroll>
     <dialog ref={dialog} className="reference-dialog project-delete-dialog" aria-labelledby="delete-project-title"
       aria-describedby="delete-project-desc" onCancel={event => { if (deleting) event.preventDefault(); }}
       onClose={() => {

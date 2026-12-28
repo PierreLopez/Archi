@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 type Version = { id: string; created_at: string; budget_ht: string; comment: string; target: string | null; name?: string | null };
 type Detail = Version & {
@@ -239,7 +240,7 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
     }
   }
 
-  return <section className="estimate-flow estimate-history" aria-labelledby="history-title">
+  const content = <>
     <h2 id="history-title">Historique des estimations</h2>
     {busy && !history && <p role="status">Chargement…</p>}
     {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
@@ -277,11 +278,6 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
           })}</tbody>
         </table>
       </div>
-      <div className="flow-actions">
-        {history.before && <button type="button" className="secondary" disabled={busy}
-          onClick={() => { void load(history.before ?? undefined); }}>Versions précédentes</button>}
-        <button type="button" disabled={busy || chosen.length !== 2} onClick={() => { void show(chosen); }}>Comparer les versions</button>
-      </div>
     </>)}
     {details.length === 1 && <section className="history-detail" aria-labelledby="version-detail-title">
       <h2 id="version-detail-title" tabIndex={-1} ref={detailTitle}>{details[0].name || `Version du ${dateLabel(details[0])}`}</h2>
@@ -313,5 +309,16 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
       <h2 id="compare-title" tabIndex={-1} ref={detailTitle}>Comparaison des versions</h2>
       <ComparedVersions older={details[0]} newer={details[1]} />
     </section>}
+  </>;
+
+  return <section className="estimate-flow estimate-history workspace-stack" aria-labelledby="history-title">
+    <WorkspaceScroll label="Versions de l’estimation">{content}</WorkspaceScroll>
+    {history && history.versions.length > 0 && <footer className="workspace-footer">
+      <div className="flow-actions">
+        {history.before && <button type="button" className="secondary" disabled={busy}
+          onClick={() => { void load(history.before ?? undefined); }}>Versions précédentes</button>}
+        <button type="button" disabled={busy || chosen.length !== 2} onClick={() => { void show(chosen); }}>Comparer les versions</button>
+      </div>
+    </footer>}
   </section>;
 }
