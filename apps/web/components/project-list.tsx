@@ -199,7 +199,10 @@ export function ProjectList({ projects, login }: {
             <details className="project-actions" onToggle={event => {
               if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "nearest" });
             }} onBlur={event => {
-              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              const next = event.relatedTarget;
+              const actions = event.currentTarget;
+              // A touch in WebKit can focus the scroll region before the button's click.
+              if (next && !actions.contains(next) && !next.contains(actions)) actions.open = false;
             }} onKeyDown={event => {
               if (event.key !== "Escape" || !event.currentTarget.open) return;
               event.preventDefault();
