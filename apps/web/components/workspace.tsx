@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
@@ -20,7 +20,13 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   const router = useRouter();
   const [request, setRequest] = useState<{ endpoint: string; data: Loaded }>();
   const [busy, setBusy] = useState(false);
-  const [unsaved, setUnsaved] = useState(false);
+  const [unsaved, setUnsavedState] = useState(false);
+  const unsavedNow = useRef(false);
+  const setUnsaved = useCallback((value: boolean) => {
+    unsavedNow.current = value;
+    setUnsavedState(value);
+  }, []);
+  const [lotDeparture, setLotDeparture] = useState<(() => void)>();
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}${projectView === "overview" ? "/overview" : ""}` : "/api/projects";
@@ -71,7 +77,6 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   }, [endpoint, login, projectId, standalone, revision]);
 
   async function signOut() {
-    if (unsaved && !window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) return;
     setBusy(true);
     try {
       const result = await fetch("/api/auth/sign-out", { method: "POST" });
@@ -85,9 +90,28 @@ export function Workspace({ projectId, projectView = "overview", create = false,
     }
   }
 
-  return <div className="workspace">
+  function requestSignOut() {
+    if (unsavedNow.current && projectView === "lots") {
+      setLotDeparture(() => () => { void signOut(); });
+    } else if (!unsavedNow.current || window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) {
+      void signOut();
+    }
+  }
+
+  function protectLotNavigation(event: MouseEvent<HTMLDivElement>) {
+    if (!unsavedNow.current || projectView !== "lots" || event.defaultPrevented
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+    const destination = new URL(link.href);
+    if (destination.origin !== window.location.origin || destination.pathname === window.location.pathname) return;
+    event.preventDefault();
+    setLotDeparture(() => () => window.location.assign(destination.href));
+  }
+
+  return <div className="workspace" onClickCapture={protectLotNavigation}>
     <WorkspaceNavigation section={settings ? "settings" : referencesOpen ? "references" : "projects"}
-      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={signOut} />
+      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={requestSignOut} />
     <main className="work-content">
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
@@ -107,7 +131,8 @@ export function Workspace({ projectId, projectView = "overview", create = false,
           </div>
         : <ProjectList initialProjects={loaded.projects} login={login} />)}
       {loaded && "project" in loaded && <ProjectDetail key={loaded.project.id} project={loaded.project} view={projectView}
-        login={login} saving={unsaved} onDirtyChange={setUnsaved}
+        login={login} saving={unsaved} onDirtyChange={setUnsaved} lotDeparture={lotDeparture}
+        onCancelLotDeparture={() => setLotDeparture(undefined)}
         onSaved={saved => setRequest({ endpoint, data: { project: { ...loaded.project, ...saved } } })} />}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>

@@ -135,3 +135,35 @@ test("une version seule est consultable sans comparaison ni restauration", async
   await expect(page.getByRole("heading", { name: /Version du/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Restaurer cette version" })).toHaveCount(0);
 });
+
+test("une enveloppe globale ne génère pas d’écart fictif par lot", async ({ page }) => {
+  const empty = { ...first, id: "4", created_at: "2026-12-22T12:00:00Z",
+    budget_ht: "0.00", lots_allocated: true, target: "lots" };
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/versions`, route => route.fulfill({ json: {
+    versions: [empty, older, first], before: null, current: "4", initial: "1",
+  } }));
+  for (const version of [empty, older, first]) {
+    await page.route(`${api}/versions/${version.id}`, route => route.fulfill({ json: version }));
+  }
+  await page.goto(`${path}/historique`);
+  const snapshots = page.getByRole("region", { name: "Versions enregistrées" });
+  await snapshots.getByRole("checkbox").nth(1).check();
+  await snapshots.getByRole("checkbox").nth(2).check();
+  const compareButton = page.getByRole("button", { name: "Comparer les versions" });
+  await compareButton.click();
+  const compare = page.getByRole("region", { name: "Comparaison des versions" });
+  const electricity = compare.getByRole("row", { name: /Électricité/ });
+  await expect(electricity.getByRole("cell").nth(0)).toHaveText("Non ventilé");
+  await expect(electricity.getByRole("cell").nth(1)).toHaveText(/12\s000,00/);
+  await expect(electricity.getByRole("cell").nth(2)).toHaveText("—");
+  await expect(compare.getByRole("row", { name: /Budget travaux/ })).toContainText(/\+14\s000,00/);
+  await expect(compare.getByText("Premiers devis")).toBeVisible();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("comparaison-enveloppe.png") });
+
+  await snapshots.getByRole("checkbox").nth(2).uncheck();
+  await snapshots.getByRole("checkbox").nth(0).check();
+  await compareButton.click();
+  await expect(electricity.getByRole("cell").nth(1)).toHaveText("—");
+  await expect(electricity.getByRole("cell").nth(2)).toHaveText(/−12\s000,00/);
+});

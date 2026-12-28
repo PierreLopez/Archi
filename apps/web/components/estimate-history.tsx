@@ -6,6 +6,7 @@ type Version = { id: string; created_at: string; budget_ht: string; comment: str
 type Detail = Version & {
   fees_ht: string | null; fee_pending: boolean; area_m2: string;
   lots: { key: string; name: string; amount_ht: string }[];
+  lots_allocated?: boolean;
 };
 type HistoryData = { versions: Version[]; before: string | null; current: string | null; initial: string | null; approved?: string | null };
 type Restore = { version_id: string; base_version_id: string; request_id: string };
@@ -46,12 +47,16 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   const lots = new Map(newer.lots.map(lot => [lot.key, lot]));
   const before = new Map(older.lots.map(lot => [lot.key, lot]));
   const keys = [...new Set([...before.keys(), ...lots.keys()])];
+  const olderAllocated = older.lots_allocated ?? before.size > 0;
+  const newerAllocated = newer.lots_allocated ?? lots.size > 0;
 
   function line(label: string, a: string | null, b: string | null, lotKey?: string) {
+    const comparable = lotKey ? olderAllocated && newerAllocated : a !== null && b !== null;
     return <tr key={lotKey ?? label}>
-      <th scope="row">{label}</th><td>{amount(a)}</td><td>{amount(b)}</td>
-      <td>{(a !== null && b !== null) || (lotKey && (a !== null || b !== null))
-        ? money(pennies(b ?? "0") - pennies(a ?? "0"), true) : "—"}</td>
+      <th scope="row">{label}</th>
+      <td>{lotKey && !olderAllocated ? "Non ventilé" : amount(a)}</td>
+      <td>{lotKey && !newerAllocated ? "Non ventilé" : amount(b)}</td>
+      <td>{comparable ? money(pennies(b ?? "0") - pennies(a ?? "0"), true) : "—"}</td>
     </tr>;
   }
 
@@ -81,6 +86,8 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
         </tbody>
       </table>
     </div>
+    {keys.length > 0 && (!olderAllocated || !newerAllocated) &&
+      <p className="source-note">Les écarts par lot sont calculés lorsque les deux versions sont ventilées.</p>}
     {!keys.length && <p className="source-note">Aucun détail par lot enregistré.</p>}
   </>;
 }

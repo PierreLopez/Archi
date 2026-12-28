@@ -26,7 +26,8 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
   await expect(steps.locator('[aria-current="step"]')).toContainText("Travaux");
   await expect(steps.getByText("Lots", { exact: true }).locator("..")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("button", { name: "Voir l’estimation" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Estimer maintenant" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Détailler les lots" })).toBeDisabled();
   await expect(steps.getByRole("link", { name: "Estimation" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("radio", { name: "Rénovation complète" }).check();
@@ -45,7 +46,11 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   await expect(page.getByRole("radio", { name: "Moyen" })).toBeChecked();
   await page.route(`${endpoint}/initial-estimate`, (route) =>
     route.fulfill({ status: 409, json: { detail: { code: "criteria_missing" } } }));
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await page.getByRole("button", { name: "Détailler les lots" }).click();
+  await expect(page).toHaveURL(/\/lots$/);
+  await expect(page.getByRole("heading", { name: "Lots concernés" })).toBeVisible();
+  await page.goto(`${projectPath}/travaux`);
+  await page.getByRole("button", { name: "Estimer maintenant" }).click();
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.getByRole("heading", { name: "Estimation du projet", level: 2 })).toBeVisible();
 });

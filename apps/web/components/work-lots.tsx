@@ -99,8 +99,8 @@ function VatSelect({ label, value, inherited, onChange }: {
   </label>;
 }
 
-function LotRow({ lot, projectVat, references, onUpdate, onRemove }: {
-  lot: Lot; projectVat?: string; references: Reference[]; onUpdate: (lot: Lot) => void; onRemove: () => void;
+function LotRow({ lot, projectVat, references, onUpdate }: {
+  lot: Lot; projectVat?: string; references: Reference[]; onUpdate: (lot: Lot) => void;
 }) {
   const items = lot.items ?? [];
   const detailed = lot.mode === "items";
@@ -170,18 +170,19 @@ function LotRow({ lot, projectVat, references, onUpdate, onRemove }: {
         {references.slice(0, 3).map(reference => <li key={reference.id}>{reference.name}
           {reference.date && ` · ${dateFR.format(new Date(reference.date + "T00:00:00Z"))}`} · {(reference.combined_sources ?? [reference.source]).map(source => sources[source]).join(" + ")}</li>)}
       </ul>}
-      <button type="button" className="secondary" onClick={onRemove} aria-label={`Retirer le lot ${lot.name}`}>Retirer le lot</button>
     </div>
   </details>;
 }
 
-export function WorkLots({ projectId, login, onDirtyChange }: {
+export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelDeparture }: {
   projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
+  departure?: () => void; onCancelDeparture: () => void;
 }) {
   const endpoint = `/api/projects/${projectId}/initial-estimate`;
   const resultUrl = `/projets/${projectId}/estimation`;
   const [plan, setPlan] = useState<Plan>();
   const [lots, setLots] = useState<Lot[]>([]);
+  const [excludedKeys, setExcludedKeys] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const [conflicts, setConflicts] = useState<LotConflict[]>([]);
   const [name, setName] = useState("");
@@ -190,12 +191,17 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string>();
   const attempted = useRef<Sheet | undefined>(undefined);
+  const form = useRef<HTMLFormElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const editing = dirty || Boolean(attempted.current && busy);
 
   useEffect(() => {
     onDirtyChange(editing);
     if (!editing) return;
-    function protect(event: BeforeUnloadEvent) { event.preventDefault(); }
+    function protect(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [editing, onDirtyChange]);
@@ -219,7 +225,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
       if (sheet) {
         setDirty(false);
         attempted.current = undefined;
-        return;
+        return true;
       }
       if (draft) {
         const merged = mergeDraft(draft, next.lot_options);
@@ -228,6 +234,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
       } else {
         setLots(next.lot_options);
       }
+      setExcludedKeys([]);
     } catch {
       if (!signal?.aborted) setError("unavailable");
     } finally {
@@ -235,24 +242,44 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     }
   }, [endpoint]);
 
-  const [saved, setSaved] = useState(false);
+  const [exit, setExit] = useState<() => void>();
   useEffect(() => {
     const controller = new AbortController();
     void request(undefined, undefined, controller.signal);
     return () => controller.abort();
   }, [request]);
   useEffect(() => {
-    if (saved && !busy) window.location.assign(resultUrl);
-  }, [saved, busy, resultUrl]);
+    if (!exit || busy) return;
+    setExit(undefined);
+    exit();
+  }, [exit, busy]);
+  useEffect(() => {
+    if (departure && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [departure]);
 
-  function update(next: Lot[]) {
-    setLots(next);
+  function closeDeparture() {
+    dialog.current?.close();
+    onCancelDeparture();
+  }
+
+  function markDirty() {
     setDirty(true);
+    onDirtyChange(true);
     attempted.current = undefined;
   }
 
+  function update(next: Lot[]) {
+    setLots(next);
+    markDirty();
+  }
+
+  function toggleLot(key: string, included: boolean) {
+    setExcludedKeys(keys => included ? keys.filter(item => item !== key) : [...keys, key]);
+    markDirty();
+  }
+
   function addLot() {
-    if (!name.trim() || lots.length >= 60) return;
+    if (!name.trim() || includedLots.length >= 60) return;
     const matches = (lot: { name: string }) => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr");
     const proposed = plan?.lot_options.find(matches);
     const known = proposed ?? plan?.lot_catalog?.find(matches);
@@ -264,29 +291,50 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     setAdding(false);
   }
 
-  const budget = lots.reduce((total, lot) => total + lotTotal(lot), zero);
+  const includedLots = lots.filter(lot => !excludedKeys.includes(lot.key));
+  const budget = includedLots.reduce((total, lot) => total + lotTotal(lot), zero);
   const manual = plan?.fees?.settings.mode === "manual";
   const rate = plan?.fees?.effective_rate;
   const changeInConflict = plan?.lot_options.some(lot => {
-    const edited = lots.find(item => item.key === lot.key);
+    const edited = includedLots.find(item => item.key === lot.key);
     return !edited || lotTotal(edited) !== lotTotal(lot);
-  }) || plan?.lot_options.length !== lots.length;
+  }) || plan?.lot_options.length !== includedLots.length;
   const blocked = Boolean(plan?.lot_conflict && !changeInConflict);
-  const invalidDetail = lots.some(lot => lot.mode === "items" && !lot.items?.length);
+  const invalidDetail = includedLots.some(lot => lot.mode === "items" && !lot.items?.length);
+  const canSave = Boolean(plan && !busy && !invalidDetail && !blocked && !conflicts.length
+    && error !== "draft_changed" && error !== "session");
+  const needsVersion = Boolean(dirty || (!plan?.lot_plan_initialized && !plan?.lots?.length));
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!plan || busy || invalidDetail || blocked || conflicts.length || error === "draft_changed") return;
-    if (!dirty && (plan.lot_plan_initialized || plan.lots?.length)) {
-      window.location.assign(resultUrl);
+  function saveAndLeave(leave: () => void) {
+    if (!plan || !canSave) return;
+    if (!needsVersion) {
+      leave();
       return;
     }
     const sheet = attempted.current ?? {
       request_id: crypto.randomUUID(), base_version_id: plan.version.id,
-      lots: lots.map(lot => lot.mode === "items" ? lot : { ...lot, items: [] }), comment,
+      lots: includedLots.map(lot => lot.mode === "items" ? lot : { ...lot, items: [] }), comment,
     };
     attempted.current = sheet;
-    void request(sheet).then(() => { if (!attempted.current) setSaved(true); });
+    void request(sheet).then(saved => { if (saved) setExit(() => leave); });
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    saveAndLeave(() => window.location.assign(resultUrl));
+  }
+
+  function discardAndLeave(leave: () => void) {
+    closeDeparture();
+    setDirty(false);
+    setLots(plan?.lot_options ?? []);
+    setExcludedKeys([]);
+    setConflicts([]);
+    setComment("");
+    setName("");
+    setAdding(false);
+    attempted.current = undefined;
+    setExit(() => leave);
   }
 
   return <section className="work-lots" aria-labelledby="lots-title">
@@ -299,9 +347,8 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     {error === "draft_changed" && <div className="fee-decision">
       <p role="alert">Le projet a changé. Vérifiez la version actuelle avant de réessayer votre correction.</p>
       <button type="button" className="secondary" disabled={busy} onClick={() => {
-        attempted.current = undefined;
-        setDirty(true);
-        void request(undefined, plan ? { base: plan.lot_options, local: lots } : undefined);
+        markDirty();
+        void request(undefined, plan ? { base: plan.lot_options, local: includedLots } : undefined);
       }}>Reprendre ma saisie sur la version actuelle</button>
     </div>}
     {conflicts.length > 0 && <div className="fee-decision">
@@ -325,16 +372,30 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
       {plan?.lot_conflict === "references_exceed_budget" ? "Les coûts des références dépassent le budget." : "La répartition proposée ne couvre pas le budget."}
       {" Ajustez les lots avant d’enregistrer."}
     </p>}
-    {plan && <form onSubmit={submit} onInvalid={event => {
-      const details = (event.target as HTMLElement).closest("details");
-      if (details) details.open = true;
+    {plan && <form ref={form} onSubmit={submit} onInvalid={event => {
+      let details = (event.target as HTMLElement).closest("details");
+      while (details) {
+        details.open = true;
+        details = details.parentElement?.closest("details") ?? null;
+      }
     }}>
       <fieldset className="work-lots-fields" disabled={busy || conflicts.length > 0}>
+        {lots.length > 0 && <p className="lot-scope-hint">Décochez les lots hors périmètre.</p>}
         <div className="work-lot-list">
-          {lots.map(lot => <LotRow key={lot.key} lot={lot} projectVat={plan.vat_rate}
-            references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
-            onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
-            onRemove={() => update(lots.filter(existing => existing.key !== lot.key))} />)}
+          {lots.map(lot => {
+            const included = !excludedKeys.includes(lot.key);
+            return <div key={lot.key} className="work-lot-entry">
+              <label className="work-lot-toggle">
+                <input type="checkbox" checked={included} disabled={!included && includedLots.length >= 60}
+                  onChange={event => toggleLot(lot.key, event.target.checked)} />
+                <span className="visually-hidden">Inclure le lot {lot.name}</span>
+              </label>
+              {included ? <LotRow lot={lot} projectVat={plan.vat_rate}
+                references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
+                onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
+              /> : <div className="work-lot-excluded"><span>{lot.name}</span><small>Exclu</small></div>}
+            </div>;
+          })}
         </div>
         {lots.length === 0 && <p>Aucun lot.</p>}
         {adding ? <div className="add-lot">
@@ -346,7 +407,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
           </datalist>
           <button type="button" onClick={addLot} disabled={!name.trim() || lots.some(lot => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr"))}>Ajouter</button>
           <button type="button" className="secondary" onClick={() => { setAdding(false); setName(""); }}>Annuler</button>
-        </div> : <button className="secondary" type="button" disabled={lots.length >= 60} onClick={() => setAdding(true)}>Ajouter un lot</button>}
+        </div> : <button className="secondary" type="button" disabled={includedLots.length >= 60} onClick={() => setAdding(true)}>Ajouter un lot</button>}
         <dl className="lot-budget" aria-live="polite">
           <div><dt>Budget travaux HT</dt><dd>{euros(budget)}</dd></div>
           {plan.fees && <div><dt>Honoraires HT</dt><dd>{manual ?
@@ -356,14 +417,30 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
         <details className="lot-comment">
           <summary>Ajouter un motif</summary>
           <label>Motif de la correction <textarea rows={2} maxLength={1000} value={comment}
-            onChange={event => { setComment(event.target.value); setDirty(true); attempted.current = undefined; }} /></label>
+            onChange={event => { setComment(event.target.value); markDirty(); }} /></label>
         </details>
         <div className="flow-actions">
-          <button type="submit" disabled={invalidDetail || blocked || conflicts.length > 0 || error === "draft_changed"}>
-            {busy ? "Enregistrement…" : error === "unavailable" && attempted.current ? "Réessayer l’enregistrement" : "Voir l’estimation"} <span aria-hidden="true">→</span>
+          <button type="submit" disabled={!canSave}>
+            {busy ? "Enregistrement…" : error === "unavailable" && attempted.current ? "Réessayer l’enregistrement"
+              : needsVersion ? "Enregistrer et voir l’estimation" : "Voir l’estimation"} <span aria-hidden="true">→</span>
           </button>
         </div>
       </fieldset>
     </form>}
+    <dialog ref={dialog} className="reference-dialog project-delete-dialog" aria-labelledby="lot-departure-title"
+      aria-describedby="lot-departure-message" onCancel={event => { event.preventDefault(); closeDeparture(); }}>
+      <h2 id="lot-departure-title">Modifications des lots</h2>
+      <p id="lot-departure-message">Enregistrez la saisie pour la retrouver dans l’estimation.</p>
+      <div className="flow-actions">
+        <button type="button" className="secondary" autoFocus onClick={closeDeparture}>Rester sur les lots</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => {
+          if (departure) discardAndLeave(departure);
+        }}>Quitter sans enregistrer</button>
+        <button type="button" disabled={!canSave} onClick={() => {
+          closeDeparture();
+          if (departure && form.current?.reportValidity()) saveAndLeave(departure);
+        }}>Enregistrer et quitter</button>
+      </div>
+    </dialog>
   </section>;
 }

@@ -74,13 +74,15 @@ function ProjectOverview({ project, workComplete, path }: {
   </section>;
 }
 
-export function ProjectDetail({ project, view, login, saving, onDirtyChange, onSaved }: {
+export function ProjectDetail({ project, view, login, saving, onDirtyChange, onSaved, lotDeparture, onCancelLotDeparture }: {
   project: ProjectRecord;
   view: ProjectView;
   login: string;
   saving: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (project: Project) => void;
+  lotDeparture?: () => void;
+  onCancelLotDeparture: () => void;
 }) {
   const [workReady, setWorkReady] = useState<boolean>();
   const { id, estimate } = project;
@@ -101,7 +103,8 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
       panel = <InitialEstimate projectId={id} projectArea={project.area_m2} login={login} onDirtyChange={onDirtyChange} />;
       break;
     case "lots":
-      panel = <WorkLots projectId={id} login={login} onDirtyChange={onDirtyChange} />;
+      panel = <WorkLots projectId={id} login={login} onDirtyChange={onDirtyChange}
+        departure={lotDeparture} onCancelDeparture={onCancelLotDeparture} />;
       break;
     case "work":
       panel = estimate?.status === "draft" ? <>
@@ -135,7 +138,7 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
       </nav>
     </header>
     {editing && estimate?.status === "draft" && <EstimateSteps active={view === "information" ? "project" : view}
-      projectId={id} saving={saving} workComplete={workComplete} />}
+      projectId={id} saving={saving && view !== "lots"} workComplete={workComplete} />}
     {panel}
   </div>;
 }

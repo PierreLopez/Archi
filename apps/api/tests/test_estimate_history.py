@@ -53,9 +53,26 @@ def test_all_versions_include_initial_and_fee_only_changes(settings_store):
     assert [row["id"] for row in data["versions"]] == [newer["version"]["id"], initial["version"]["id"]]
     detail = api.get(f'{VERSIONS}/{newer["version"]["id"]}', headers=HEADERS).json()
     assert detail["fees_ht"] == "12480.00" and detail["lots"] == [] and detail["created_at"]
+    assert detail["lots_allocated"] is False
     assert api.get(VERSIONS, headers=SECOND).status_code == 404
     assert api.get(f'{VERSIONS}/{initial["version"]["id"]}', headers=SECOND).status_code == 404
     assert api.get(VERSIONS).status_code == 401
+
+
+def test_version_distinguishes_an_empty_lot_sheet_from_an_unallocated_budget(settings_store):
+    api, _, _, _ = settings_store
+    initial = calculate(api).json()
+    empty = calculate(api, {"lot_sheet": version_edit(initial, lots=[])}).json()
+    detail = api.get(f'{VERSIONS}/{empty["version"]["id"]}', headers=HEADERS).json()
+    assert detail["budget_ht"] == "0.00"
+    assert detail["lots_allocated"] is True
+    assert detail["lots"] == []
+    global_budget = calculate(api, {
+        "correction": version_edit(empty, target="budget", amount_ht="1000"),
+    }).json()
+    detail = api.get(f'{VERSIONS}/{global_budget["version"]["id"]}', headers=HEADERS).json()
+    assert detail["budget_ht"] == "1000.00"
+    assert detail["lots_allocated"] is False
 
 
 def test_restore_copies_snapshot_and_keeps_project_surface_and_old_versions(settings_store):

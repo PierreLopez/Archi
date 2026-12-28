@@ -226,6 +226,11 @@ a { color: inherit; }
 .result-banner dl, .result-banner dd, .result-tax dd { margin: 0; }
 .result-main dt { font-weight: 600; }
 .result-main .estimate-total { font-size: clamp(2rem, 4vw, 3.1rem); color: var(--color-accent); font-weight: 750; line-height: 1.1; letter-spacing: -0.035em; overflow-wrap: anywhere; }
+.result-main .result-origin { margin-top: var(--space-2); color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.budget-range-body { padding: var(--space-3); }
+.budget-range-body input { width: 7rem; }
+.budget-range-body dl { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin-bottom: 0; }
+.budget-range-body dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .result-side { border-left: 1px solid var(--color-border); padding-left: var(--space-4); overflow-wrap: anywhere; }
 .result-side .result-unit { font-size: clamp(1rem, 2.4vw, 1.4rem); font-weight: 750; margin-bottom: var(--space-1); }
 .result-unit small, .result-side dt, .result-tax dt { font-size: var(--font-size-sm); color: var(--color-text-muted); }
@@ -306,7 +311,14 @@ a { color: inherit; }
 .work-lots-fields { border: 0; min-width: 0; margin: 0; padding: 0; }
 .work-lot-list { border: 1px solid var(--color-border); margin: 0 0 var(--space-3); }
 .work-lot-list:empty { display: none; }
-.work-lot + .work-lot { border-top: 1px solid var(--color-border); }
+.lot-scope-hint { color: var(--color-text-muted); }
+.work-lot-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.work-lot-entry + .work-lot-entry { border-top: 1px solid var(--color-border); }
+.work-lot-toggle { display: grid; place-items: center; width: 2.75rem; min-height: 3rem; cursor: pointer; }
+.work-lot-toggle input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--color-accent); }
+.work-lot-excluded { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 3rem; padding-inline: var(--space-3); color: var(--color-text-muted); overflow-wrap: anywhere; }
+.work-lots .project-delete-dialog { width: min(28rem, calc(100% - var(--space-6))); }
+.work-lots .project-delete-dialog .flow-actions { justify-content: flex-start; }
 .work-lot > summary {
   display: grid; grid-template-columns: minmax(0, 1fr) max-content auto;
   align-items: center; gap: var(--space-3); min-height: 3rem;

@@ -53,7 +53,7 @@ test("personnaliser la TVA des travaux par lot et par poste", async ({ page }) =
   await lot.getByRole("combobox", { name: "TVA · Installation", exact: true }).selectOption("0.055");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("tva-lot.png") });
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await page.getByRole("button", { name: "Enregistrer et voir l’estimation" }).click();
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.getByText(/3\s*455,00/)).toBeVisible();
   await page.getByText("Détail de la TVA").click();
@@ -106,8 +106,14 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await item.getByLabel("Unité", { exact: true }).fill("u");
   await item.getByLabel("Prix unitaire HT").fill("250");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("postes.png") });
-  await page.locator("summary").filter({ hasText: "Plomberie" }).click();
-  await page.getByRole("button", { name: "Retirer le lot Plomberie" }).click();
+  const plumbing = page.getByRole("checkbox", { name: "Inclure le lot Plomberie" });
+  await expect(plumbing).toBeChecked();
+  await plumbing.uncheck();
+  await expect(page.getByText("Exclu", { exact: true })).toBeVisible();
+  await expect(page.locator(".lot-budget")).toContainText(/750,00/);
+  await plumbing.check();
+  await expect(page.locator(".lot-budget")).toContainText(/2\s750,00/);
+  await plumbing.uncheck();
   await page.getByRole("button", { name: "Ajouter un lot" }).click();
   await page.getByLabel("Nom du lot").fill("Échafaudage");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
@@ -117,7 +123,7 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await page.getByText("Ajouter un motif", { exact: true }).click();
   await page.getByLabel("Motif de la correction").fill("Détail après visite");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await page.getByRole("button", { name: "Enregistrer et voir l’estimation" }).click();
   await expect(page.getByText(/Version non confirmée/)).toBeVisible();
   await expect(page.getByLabel("Motif de la correction")).toHaveValue("Détail après visite");
   await page.getByRole("button", { name: "Réessayer l’enregistrement" }).click();
@@ -168,7 +174,7 @@ test("une répartition conflictuelle demande un changement avant validation", as
   await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: { ...plan, lot_conflict: "references_exceed_budget" } }));
   await page.goto(`${path}/lots`);
   await expect(page.getByText(/Les coûts des références dépassent le budget/)).toBeVisible();
-  const next = page.getByRole("button", { name: "Voir l’estimation" });
+  const next = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
   await expect(next).toBeDisabled();
   await page.locator("summary").filter({ hasText: "Électricité" }).click();
   await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
@@ -205,7 +211,7 @@ for (const sameLot of [false, true]) {
     await page.goto(`${path}/lots`);
     await page.locator("summary").filter({ hasText: "Électricité" }).click();
     await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
-    const submit = page.getByRole("button", { name: "Voir l’estimation" });
+    const submit = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
     await submit.click();
     await page.getByRole("button", { name: "Reprendre ma saisie sur la version actuelle" }).click();
     if (sameLot) {
@@ -220,3 +226,61 @@ for (const sameLot of [false, true]) {
     expect(saved).toBe(true);
   });
 }
+
+test("quitter les lots demande un choix et attend la confirmation de la sauvegarde", async ({ page }) => {
+  let newAmount = "1000.00";
+  let attempts = 0;
+  let firstRequest: unknown;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    const { lot_sheet } = route.request().postDataJSON();
+    if (lot_sheet) {
+      expect(lot_sheet.lots[0].amount_ht).toBe("850");
+      attempts++;
+      if (attempts === 1) {
+        firstRequest = lot_sheet;
+        return route.fulfill({ status: 503 });
+      }
+      expect(lot_sheet).toEqual(firstRequest);
+      newAmount = "850.00";
+    }
+    return route.fulfill({ json: {
+      ...plan, lot_plan_initialized: true, lot_options: [{ ...sheet[0], amount_ht: newAmount }, sheet[1]],
+      budget_ht: newAmount === "850.00" ? "2850.00" : plan.budget_ht,
+    } });
+  });
+  const edit = async () => {
+    await page.goto(`${path}/lots`);
+    await page.locator("summary").filter({ hasText: "Électricité" }).click();
+    return page.getByRole("spinbutton", { name: "Montant du lot HT" });
+  };
+  const price = await edit();
+  const tab = page.getByRole("navigation", { name: "Navigation du projet" }).getByRole("link", { name: "Estimation", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Modifications des lots" });
+  await price.fill("850");
+  await tab.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Rester sur les lots" })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath("lots-protection.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(tab).toBeFocused();
+  await expect(price).toHaveValue("850");
+  await tab.click();
+  await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  await expect(page.getByText(/Version non confirmée/)).toBeVisible();
+  await expect(page).toHaveURL(/\/lots$/);
+  await expect(price).toHaveValue("850");
+  await tab.click();
+  await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
+
+  const savedPrice = await edit();
+  await expect(savedPrice).toHaveValue("850.00");
+  await savedPrice.fill("900");
+  await page.getByRole("navigation", { name: "Étapes du brouillon" }).getByRole("link", { name: "Estimation" }).click();
+  await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
+  expect(attempts).toBe(2);
+});

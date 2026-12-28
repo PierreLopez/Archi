@@ -23,6 +23,7 @@ test("résultat, montant unique, TVA et détail des sources", async ({ page }) =
   await expect(page.getByText(/100\s800,00/)).toBeVisible();
   await expect(page.getByText(/120\s960,00/)).toBeVisible();
   await expect(page.getByText(/Résultat provisoire/)).toBeVisible();
+  await expect(page.getByText("Base du calcul · Grille par défaut · 1 chantier comparable")).toBeVisible();
   await page.getByText("Sources du calcul").click();
   const weights = page.getByRole("table", { name: "Pondération des sources" });
   await expect(weights.getByRole("row", { name: /Grille par défaut.*70/ })).toBeVisible();
@@ -53,7 +54,9 @@ test("absence de tarif et saisie manuelle avec TVA modifiée", async ({ page }) 
   await page.getByLabel("Prix manuel").fill("1500");
   await page.getByLabel("TVA (%)").fill("10");
   await page.getByRole("button", { name: "Actualiser l’estimation" }).click();
-  await expect(page.getByText(/132\s000,00/)).toBeVisible();
+  await expect(page.getByText("Budget travaux TTC", { exact: true }).locator(".."))
+    .toContainText(/132\s000,00/);
+  await expect(page.getByText("Base du calcul · Tarif manuel")).toBeVisible();
   await page.getByText("Sources du calcul").click();
   await expect(page.getByRole("row", { name: /Tarif manuel.*100/ })).toBeVisible();
 });
@@ -72,9 +75,43 @@ test("échec récupérable et grille seule avec un montant long", async ({ page 
   await expect(page.getByRole("main").getByRole("alert")).toContainText("échoué");
   await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page.getByText(/123\s456\s789\s012\s345,67/)).toBeVisible();
+  await expect(page.getByText("Base du calcul · Grille par défaut · Aucun comparable")).toBeVisible();
   await page.getByText("Sources du calcul").click();
   await expect(page.getByText(/Aucun comparable exploitable/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("la fourchette HT simule une marge arrondie au centime sans recalcul enregistré", async ({ page }) => {
+  let calculations = 0;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    calculations++;
+    return route.fulfill({ json: {
+      ...result, source: "grid", rule_source: "personal", comparables: [],
+      grid_weight: "1", comparable_price: null, comparable_weight: "0",
+      budget_ht: "100.05", budget_ttc: "120.06", vat: "20.01",
+    } });
+  });
+  await page.goto(path);
+  await expect(page.getByText("Base du calcul · Grille personnalisée · Aucun comparable")).toBeVisible();
+  await page.getByText("Fourchette indicative HT", { exact: true }).click();
+  const margin = page.getByRole("spinbutton", { name: "Marge autour du budget HT (%)" });
+  const range = page.locator(".budget-range");
+  await expect(margin).toHaveValue("10");
+  await expect(range.getByText("90,05 €")).toBeVisible();
+  await expect(range.getByText("110,06 €")).toBeVisible();
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("estimation-fourchette.png") });
+  await margin.fill("100");
+  await expect(range.getByText("0,00 €", { exact: true })).toBeVisible();
+  await expect(range.getByText("200,10 €")).toBeVisible();
+  await margin.fill("101");
+  await expect(margin).toHaveAttribute("aria-invalid", "true");
+  await expect(range.getByText("Scénario bas")).toBeHidden();
+  await margin.fill("0");
+  await expect(range.getByText("100,05 €", { exact: true })).toHaveCount(2);
+  await expect(page.locator(".estimate-total")).toHaveText("100,05 €");
+  await expect(page.getByText("120,06 €")).toBeVisible();
+  expect(calculations).toBe(1);
 });
 
 test("critères manquants et estimation non calculée", async ({ page }) => {
