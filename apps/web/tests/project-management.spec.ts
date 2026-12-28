@@ -24,7 +24,13 @@ test("lire les montants, rechercher et retrouver le filtre au retour", async ({ 
   await expect(rows.first()).toContainText(/0,00\s€ HT/);
   await expect(rows.first()).toContainText("22 déc. 2026");
   await expect(rows.last().getByText("Non calculé", { exact: true })).toHaveCount(2);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const { width } = page.viewportSize()!;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  if (width >= 1440 && width <= 1600) {
+    const row = await rows.first().boundingBox();
+    expect(row?.width).toBeGreaterThan(1050);
+    expect(width - (row!.x + row!.width)).toBeLessThan(70);
+  }
   await page.screenshot({ path: test.info().outputPath("projets.png"), fullPage: true });
 
   const search = page.getByRole("searchbox", { name: "Rechercher un projet" });

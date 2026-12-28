@@ -40,6 +40,7 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   }
   await openNavigation(page);
   await expect(nav.getByRole("link")).toHaveText(["Projets", "Références", "Paramètres"]);
+  await expect(nav.locator('a > span[aria-hidden="true"]')).toHaveCount(3);
   const projects = nav.getByRole("link", { name: "Projets", exact: true });
   await expect(projects).toHaveAttribute("aria-current", "page");
   await page.screenshot({ path: test.info().outputPath("navigation-projets.png") });
@@ -61,6 +62,8 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   if (mobile) await expect(toggle).toHaveText(/Menu.*Paramètres/);
   await openNavigation(page);
   await expect(nav.locator("[aria-current]")).toHaveText("Paramètres");
+  await expect(nav.getByRole("link", { name: "Paramètres", exact: true }).locator(".settings-icon")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("navigation-parametres.png") });
   await nav.getByRole("link", { name: "Projets", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
 });

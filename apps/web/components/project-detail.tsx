@@ -89,8 +89,8 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
   const { id, estimate } = project;
   const path = `/projets/${id}`;
   const workComplete = workReady ?? Boolean(estimate?.work_type && estimate.finish_level && estimate.initial_condition);
-  const editing = view !== "overview" && view !== "history";
-  const activeTab = editing ? "estimate" : view;
+  const editing = view === "information" || view === "work" || view === "lots";
+  const isDraft = estimate?.status === "draft";
   let panel: ReactNode;
 
   switch (view) {
@@ -101,14 +101,15 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
       panel = <EstimateHistory projectId={id} login={login} />;
       break;
     case "estimate":
-      panel = <InitialEstimate projectId={id} projectArea={project.area_m2} login={login} onDirtyChange={onDirtyChange} />;
+      panel = <InitialEstimate projectId={id} projectArea={project.area_m2} login={login}
+        onDirtyChange={onDirtyChange} canEditWork={isDraft} />;
       break;
     case "lots":
       panel = <WorkLots projectId={id} login={login} onDirtyChange={onDirtyChange}
         departure={lotDeparture} onCancelDeparture={onCancelLotDeparture} suspended={lotAccessPending} />;
       break;
     case "work":
-      panel = estimate?.status === "draft" ? <>
+      panel = isDraft ? <>
         <h2>Décrire les travaux</h2>
         <p className="flow-caption">Étape 2 sur 4</p>
         <WorkCriteriaForm projectId={id} initial={estimate} login={login} onDirtyChange={onDirtyChange} onSaved={setWorkReady} />
@@ -125,20 +126,21 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
   return <div className="estimate-flow project-detail">
     {!lotAccessPending && <header className="project-header">
       {/* Keep document navigation so the browser can protect unsaved changes. */}
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      <a className="reference-back" href="/projets">← Retour aux projets</a>
+      <a className="reference-back" href={editing ? path : "/projets"}>
+        {editing ? "← Retour à l’aperçu" : "← Retour aux projets"}
+      </a>
       <h1>{project.name}</h1>
       <div className="project-header-meta">
         <span>{project.address}</span>
         <span>{number.format(Number(project.area_m2))} m²</span>
         <span className="project-status">{projectStatuses[project.status ?? "draft"]}</span>
       </div>
-      <nav className="project-tabs" aria-label="Navigation du projet">
+      {!editing && <nav className="project-tabs" aria-label="Navigation du projet">
         {tabs.map(tab => <a key={tab.view} href={path + projectPaths[tab.view]}
-          aria-current={tab.view === view ? "page" : tab.view === activeTab ? "location" : undefined}>{tab.label}</a>)}
-      </nav>
+          aria-current={tab.view === view ? "page" : undefined}>{tab.label}</a>)}
+      </nav>}
     </header>}
-    {!lotAccessPending && editing && estimate?.status === "draft" && <EstimateSteps active={view === "information" ? "project" : view}
+    {!lotAccessPending && editing && isDraft && <EstimateSteps active={view === "information" ? "project" : view}
       projectId={id} saving={saving && view !== "lots"} workComplete={workComplete} />}
     {panel}
   </div>;

@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 const sections = {
   projects: { path: "/projets", label: "Projets", icon: "folder-icon" },
   references: { path: "/references", label: "Références", icon: "reference-icon" },
-  settings: { path: "/parametres", label: "Paramètres" },
+  settings: { path: "/parametres", label: "Paramètres", icon: "settings-icon" },
 };
 
 export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut }: {
@@ -33,7 +33,7 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut }: 
       {/* Document navigation preserves the browser warning for unsaved changes. */}
       {Object.entries(sections).map(([key, item]) => <a key={key} href={item.path} className="workspace-link"
         aria-current={key === section ? (atRoot ? "page" : "location") : undefined}>
-        {"icon" in item && <span className={item.icon} aria-hidden="true" />}{item.label}
+        <span className={item.icon} aria-hidden="true" />{item.label}
       </a>)}
     </nav>
     <button type="button" className="secondary workspace-sign-out" disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>

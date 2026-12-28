@@ -232,6 +232,7 @@ test("quitter les lots demande un choix et attend la confirmation de la sauvegar
   let attempts = 0;
   let firstRequest: unknown;
   await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/overview`, route => route.fulfill({ json: project }));
   await page.route(`${api}/initial-estimate`, route => {
     const { lot_sheet } = route.request().postDataJSON();
     if (lot_sheet) {
@@ -255,22 +256,25 @@ test("quitter les lots demande un choix et attend la confirmation de la sauvegar
     return page.getByRole("spinbutton", { name: "Montant du lot HT" });
   };
   const price = await edit();
-  const tab = page.getByRole("navigation", { name: "Navigation du projet" }).getByRole("link", { name: "Estimation", exact: true });
+  const estimateStep = page.getByRole("navigation", { name: "Étapes du brouillon" })
+    .getByRole("link", { name: "Estimation", exact: true });
+  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
+  await expect(tabs).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: "Modifications des lots" });
   await price.fill("850");
-  await tab.press("Enter");
+  await estimateStep.press("Enter");
   await expect(dialog.getByRole("button", { name: "Rester sur les lots" })).toBeFocused();
   await page.screenshot({ path: test.info().outputPath("lots-protection.png") });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(tab).toBeFocused();
+  await expect(estimateStep).toBeFocused();
   await expect(price).toHaveValue("850");
-  await tab.click();
+  await estimateStep.click();
   await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
   await expect(page.getByText(/Version non confirmée/)).toBeVisible();
   await expect(page).toHaveURL(/\/lots$/);
   await expect(price).toHaveValue("850");
-  await tab.click();
+  await estimateStep.click();
   await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
@@ -278,8 +282,10 @@ test("quitter les lots demande un choix et attend la confirmation de la sauvegar
   const savedPrice = await edit();
   await expect(savedPrice).toHaveValue("850.00");
   await savedPrice.fill("900");
-  await page.getByRole("navigation", { name: "Étapes du brouillon" }).getByRole("link", { name: "Estimation" }).click();
+  await page.getByRole("link", { name: "Retour à l’aperçu" }).click();
   await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();
+  await expect(page).toHaveURL(path);
+  await tabs.getByRole("link", { name: "Estimation", exact: true }).click();
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
   expect(attempts).toBe(2);
@@ -297,7 +303,7 @@ test("un ajout inachevé reste sur la page et Entrée ajoute le lot à la saisie
   await page.getByRole("button", { name: "Ajouter un lot" }).click();
   const field = page.getByRole("textbox", { name: "Nom du lot" }).or(page.getByRole("combobox", { name: "Nom du lot" }));
   await field.fill("Serrurerie");
-  await page.getByRole("navigation", { name: "Navigation du projet" }).getByRole("link", { name: "Estimation", exact: true }).click();
+  await page.getByRole("navigation", { name: "Étapes du brouillon" }).getByRole("link", { name: "Estimation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Modifications des lots" });
   await expect(dialog.getByText(/Ajoutez le lot en cours/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Enregistrer et quitter" })).toBeDisabled();

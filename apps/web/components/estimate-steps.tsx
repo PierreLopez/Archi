@@ -1,4 +1,4 @@
-type Step = "project" | "work" | "lots" | "estimate";
+type Step = "project" | "work" | "lots";
 
 const steps = [
   { key: "project", label: "Projet", suffix: "/informations" },

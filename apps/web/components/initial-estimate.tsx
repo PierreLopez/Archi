@@ -153,8 +153,9 @@ const shortMissions = {
   full: "Mission complète",
 };
 
-export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }: {
+export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, canEditWork }: {
   projectId: string; projectArea?: string | number; login: string; onDirtyChange: (dirty: boolean) => void;
+  canEditWork: boolean;
 }) {
   const [result, setResult] = useState<Result>();
   const [reference, setReference] = useState<string>();
@@ -271,8 +272,11 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange }
   const retryCorrection = genericError && lastOptions.current.correction;
 
   return <section className="estimate-panel" aria-labelledby="estimate-title">
-    <h2 id="estimate-title">Estimation du projet</h2>
-    <p className="flow-caption">Étape 4 sur 4 · {result?.adjusted && result.version ?
+    <div className="estimate-heading">
+      <h2 id="estimate-title">Estimation du projet</h2>
+      {result && canEditWork && !correcting && <a href={`/projets/${projectId}/travaux`}>Modifier les travaux</a>}
+    </div>
+    <p className="flow-caption">{result?.adjusted && result.version ?
       <>Version du <time dateTime={result.version.created_at}>{dateFR.format(new Date(result.version.created_at))}</time></>
       : "Résultat provisoire"}</p>
     {busy && <p role="status">Calcul de l’estimation…</p>}

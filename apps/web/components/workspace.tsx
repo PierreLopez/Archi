@@ -37,6 +37,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   const loaded = request?.endpoint === endpoint ? request.data : undefined;
   const referencesOpen = Boolean(references);
   const standalone = referencesOpen || settings;
+  const wide = !create && (!projectId || projectView === "overview" || projectView === "estimate" || projectView === "history");
   const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${projectPaths[projectView]}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
@@ -153,7 +154,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   return <div className="workspace" onClickCapture={protectLotNavigation}>
     <WorkspaceNavigation section={settings ? "settings" : referencesOpen ? "references" : "projects"}
       atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={requestSignOut} />
-    <main className="work-content">
+    <main className="work-content" data-layout={standalone ? undefined : wide ? "wide" : "project"}>
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
       {!standalone && !projectId && !create && <h1>Projets</h1>}
