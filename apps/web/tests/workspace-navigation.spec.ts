@@ -129,3 +129,62 @@ test("annuler une navigation interne et un retour conserve les modifications", a
   await tabs.getByRole("link", { name: "Aperçu" }).click();
   await expect(page).toHaveURL(path);
 });
+
+test("une création confirmée après le départ ne redirige plus l’utilisateur", async ({ page }) => {
+  let release!: () => void;
+  const inFlight = new Promise<void>(resolve => { release = resolve; });
+  let creating = false;
+  await page.route("**/api/projects", async route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    creating = true;
+    await inFlight;
+    await route.fulfill({ status: 201, json: project });
+  });
+  await page.route("**/api/references?page=1", route => route.fulfill({ json: { references: [], next: null } }));
+  await page.goto("/projets/nouveau");
+  await page.getByLabel("Nom du projet").fill(project.name);
+  await page.getByLabel("Adresse").fill(project.address);
+  await page.getByRole("radio", { name: "Maison" }).check();
+  await page.getByRole("spinbutton", { name: "Surface" }).fill(project.area_m2);
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect.poll(() => creating).toBe(true);
+  await openNavigation(page);
+  page.once("dialog", dialog => dialog.accept());
+  await navigation(page).getByRole("link", { name: "Références" }).click();
+  await expect(page.getByRole("heading", { name: "Chantiers de référence" })).toBeVisible();
+  const response = page.waitForResponse(item => item.url().endsWith("/api/projects") && item.status() === 201);
+  release();
+  await (await response).finished();
+  await page.getByRole("link", { name: "Importer un fichier" }).click();
+  await expect(page).toHaveURL("/references/importer");
+});
+
+test("annuler puis accepter une navigation Avant sans Navigation API", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "navigation", { configurable: true, value: undefined }));
+  const endpoint = `**/api/projects/${project.id}`;
+  await page.route(endpoint, route => route.fulfill({ json: project }));
+  await page.route(`${endpoint}/overview`, route => route.fulfill({ json: project }));
+  await page.route(`${endpoint}/work-criteria`, route => route.fulfill({ status: 503 }));
+  await page.goto(`${path}/travaux`);
+  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
+  await tabs.getByRole("link", { name: "Aperçu" }).click();
+  await expect(page).toHaveURL(path);
+  await page.goBack();
+  const criterion = page.getByRole("radio", { name: "Rafraîchissement" });
+  await criterion.check();
+
+  async function forward(accept: boolean) {
+    const warning = page.waitForEvent("dialog").then(async dialog => {
+      expect(dialog.message()).toContain("Des modifications ne sont pas enregistrées");
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+    });
+    await Promise.all([warning, page.evaluate(() => history.forward())]);
+  }
+  await forward(false);
+  await expect(page).toHaveURL(`${path}/travaux`);
+  await expect(criterion).toBeChecked();
+  await forward(true);
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
+});

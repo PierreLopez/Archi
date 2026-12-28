@@ -97,11 +97,7 @@ export function Workspace({ projectId, children, create = false, references, set
     function restore(event: PageTransitionEvent) {
       if (event.persisted) window.location.reload();
     }
-    const stopObserving = observeSessionChanges(() => {
-      setProject(undefined);
-      setProjects(undefined);
-      window.location.reload();
-    });
+    const stopObserving = observeSessionChanges(() => window.location.reload());
     window.addEventListener("pageshow", restore);
     return () => {
       stopObserving();

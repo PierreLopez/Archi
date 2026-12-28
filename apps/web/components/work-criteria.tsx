@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAutosave } from "./autosave";
 
 export const workTypes = [
@@ -45,6 +45,12 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   const pending = useRef(new Set<keyof WorkCriteria>());
   const inFlight = useRef(false);
 
+  useEffect(() => {
+    if (status !== "idle" || latest.current === initial) return;
+    latest.current = initial;
+    setValues(initial);
+  }, [initial, status]);
+
   function choose<K extends keyof WorkCriteria>(key: K, value: NonNullable<WorkCriteria[K]>) {
     const next = { ...latest.current, [key]: value };
     latest.current = next;
@@ -73,9 +79,10 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
         return;
       }
       if (!result.ok) throw new Error();
+      const saved: WorkCriteria = await result.json();
+      onSaved(saved);
       const remaining = pending.current.size > 0;
       onDirtyChange(remaining);
-      if (!remaining) onSaved(latest.current);
       setStatus(remaining ? "pending" : "saved");
     } catch {
       for (const key of changes) pending.current.add(key);

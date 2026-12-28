@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAutosave } from "./autosave";
 import type { WorkCriteria } from "./work-criteria";
 import type { ProjectStatus } from "./project-status";
@@ -25,9 +25,9 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const router = useRouter();
-  const initial = project ? {
+  const initial = useMemo(() => project ? {
     name: project.name, address: project.address, property_type: project.property_type, area_m2: String(project.area_m2),
-  } : empty;
+  } : empty, [project]);
   const [values, setValues] = useState(initial);
   const [status, setStatus] = useState<SaveState>("idle");
   const latest = useRef(initial);
@@ -35,6 +35,13 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   const active = useRef(false);
   const requestId = useRef<string>(null);
   const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (status !== "idle" || persisted.current === initial) return;
+    latest.current = initial;
+    persisted.current = initial;
+    setValues(initial);
+  }, [initial, status]);
 
   function change(field: keyof ProjectFields, value: string) {
     const next = { ...latest.current, [field]: value };
@@ -96,7 +103,8 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
       }
       persisted.current = snapshot;
       onDirtyChange?.(latest.current !== snapshot);
-      onSaved(saved);
+      // A late creation response must not take over a different screen.
+      if (project || form.current) onSaved(saved);
       setStatus(latest.current === snapshot ? "saved" : "pending");
     } catch {
       setStatus("error");

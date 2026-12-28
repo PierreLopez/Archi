@@ -13,16 +13,48 @@ export function NavigationGuardBoundary({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     // Listen before the router so it cannot unmount the form before the prompt.
     const protect = (event: PopStateEvent) => guard.current?.(event);
+    const stopTracking = navigationEntry() ? undefined : trackHistoryPositions();
     window.addEventListener("popstate", protect, true);
-    return () => window.removeEventListener("popstate", protect, true);
+    return () => {
+      stopTracking?.();
+      window.removeEventListener("popstate", protect, true);
+    };
   }, []);
 
   return <HistoryGuard.Provider value={register}>{children}</HistoryGuard.Provider>;
 }
 
-function historyIndex() {
+const entryPosition = "archiHistoryPosition";
+
+function navigationEntry() {
   const browser = window as Window & { navigation?: { currentEntry: { index: number } | null } };
-  return browser.navigation?.currentEntry?.index ?? -1;
+  return browser.navigation?.currentEntry;
+}
+
+function trackHistoryPositions() {
+  const history = window.history;
+  const pushState = history.pushState;
+  const replaceState = history.replaceState;
+  const position = () => history.state?.[entryPosition] ?? 0;
+  replaceState.call(history, { ...history.state, [entryPosition]: position() }, "");
+
+  const push: History["pushState"] = (data, unused, url) => {
+    pushState.call(history, { ...data, [entryPosition]: position() + 1 }, unused, url);
+  };
+  const replace: History["replaceState"] = (data, unused, url) => {
+    replaceState.call(history, { ...data, [entryPosition]: position() }, unused, url);
+  };
+  history.pushState = push;
+  history.replaceState = replace;
+  return () => {
+    // The router may have installed its own wrappers since mount.
+    if (history.pushState === push) history.pushState = pushState;
+    if (history.replaceState === replace) history.replaceState = replaceState;
+  };
+}
+
+function historyIndex() {
+  return navigationEntry()?.index ?? window.history.state?.[entryPosition] ?? -1;
 }
 
 export function useNavigationGuard(dirty: boolean): ConfirmNavigation {

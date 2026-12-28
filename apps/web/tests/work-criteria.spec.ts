@@ -101,3 +101,34 @@ test("une session expirée ne masque pas les choix non enregistrés", async ({ p
     "href", `/?next=${encodeURIComponent(`${projectPath}/travaux`)}`,
   );
 });
+
+test("le layout reprend un choix confirmé après avoir quitté les travaux", async ({ page }) => {
+  let release!: () => void;
+  const inFlight = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route(endpoint, route => route.fulfill({ json: { ...project, estimate: blank } }));
+  await page.route(`${endpoint}/versions`, route => route.fulfill({ json: { versions: [], current: null, initial: null, before: null } }));
+  await page.route(`${endpoint}/work-criteria`, async route => {
+    calls++;
+    expect(route.request().postDataJSON()).toEqual({ finish_level: "economy" });
+    await inFlight;
+    await route.fulfill({ json: { ...blank, finish_level: "economy" } });
+  });
+  await page.goto(`${projectPath}/travaux`);
+  const first = page.getByRole("radio", { name: "Économique" });
+  const second = page.getByRole("radio", { name: "Standard" });
+  await first.check();
+  await expect.poll(() => calls).toBe(1);
+  await second.check();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("link", { name: "Historique", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
+
+  await page.goBack();
+  await expect(first).toBeVisible();
+  expect(await first.isChecked()).toBe(false);
+  release();
+  await expect(first).toBeChecked();
+  await expect(second).not.toBeChecked();
+  expect(calls).toBe(1);
+});
