@@ -47,6 +47,9 @@ test("le total et l’action des lots restent à portée sur une liste longue", 
 
   const last = list.getByText("Lot témoin 20", { exact: true });
   await list.press("End");
+  await expect(list.getByText("Ajouter un motif", { exact: true })).toBeInViewport();
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
   await last.click();
   const amount = list.getByRole("spinbutton", { name: "Montant du lot HT" });
