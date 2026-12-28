@@ -22,7 +22,7 @@ export function referencePath(view: ReferenceView) {
 export type ReferencePage = { references: Reference[]; next: number | null };
 
 function ReferenceList({ login }: { login: string }) {
-  const { snapshots: { references }, startRead, finishRead, update, clear } = useWorkspaceSnapshots();
+  const { snapshots: { references }, startRead, cancelRead, finishRead, clearSection, clear } = useWorkspaceSnapshots();
   const [results, setResults] = useState(references);
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
@@ -37,7 +37,7 @@ function ReferenceList({ login }: { login: string }) {
         if (controller.signal.aborted) return;
         if (response.status === 401) { clear(); window.location.replace(login); return; }
         if (response.status === 403) {
-          update("references", () => undefined);
+          clearSection("references");
           setResults(undefined);
         }
         if (!response.ok) throw new Error();
@@ -47,11 +47,16 @@ function ReferenceList({ login }: { login: string }) {
         setResults(data);
       } catch {
         if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (readVersion !== undefined) cancelRead("references", readVersion);
       }
     }
     void read();
-    return () => controller.abort();
-  }, [page, retry, login, startRead, finishRead, update, clear]);
+    return () => {
+      controller.abort();
+      if (readVersion !== undefined) cancelRead("references", readVersion);
+    };
+  }, [page, retry, login, startRead, cancelRead, finishRead, clearSection, clear]);
 
   function go(to: number) {
     setResults(to === 1 ? references : undefined);

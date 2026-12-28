@@ -12,37 +12,65 @@ type Snapshots = {
   rules: RuleSet;
 };
 type Section = keyof Snapshots;
+type Cache = Partial<Snapshots>;
+type Update<K extends Section> = (current: Snapshots[K] | undefined) => Snapshots[K] | undefined;
+type PendingRead = { token: number; changes: ((cache: Cache) => Cache)[] };
 
 type WorkspaceSnapshots = {
-  snapshots: Partial<Snapshots>;
+  snapshots: Cache;
   startRead: (section: Section) => number;
-  finishRead: <K extends Section>(section: K, read: number, value: Snapshots[K]) => void;
-  update: <K extends Section>(section: K, change: (current: Snapshots[K] | undefined) => Snapshots[K] | undefined) => void;
+  cancelRead: (section: Section, token: number) => void;
+  finishRead: <K extends Section>(section: K, token: number, value: Snapshots[K]) => void;
+  beginUpdate: <K extends Section>(section: K) => (change: Update<K>) => void;
+  clearSection: (section: Section) => void;
   clear: () => void;
 };
 
 const SnapshotsContext = createContext<WorkspaceSnapshots | null>(null);
 
 export function WorkspaceSnapshotsProvider({ children }: { children: ReactNode }) {
-  const [snapshots, setSnapshots] = useState<Partial<Snapshots>>({});
-  const versions = useRef({ projects: 0, references: 0, rules: 0 });
-  const startRead = useCallback((section: Section) => ++versions.current[section], []);
-  const finishRead: WorkspaceSnapshots["finishRead"] = useCallback((section, read, value) => {
-    if (versions.current[section] === read) setSnapshots(current => ({ ...current, [section]: value }));
+  const [snapshots, setSnapshots] = useState<Cache>({});
+  const reads = useRef<Partial<Record<Section, PendingRead>>>({});
+  const nextToken = useRef(0);
+  const session = useRef(0);
+
+  const startRead = useCallback((section: Section) => {
+    const token = ++nextToken.current;
+    reads.current[section] = { token, changes: [] };
+    return token;
   }, []);
-  const update: WorkspaceSnapshots["update"] = useCallback((section, change) => {
-    // An older read must not undo changes confirmed by the API.
-    versions.current[section]++;
-    setSnapshots(current => ({ ...current, [section]: change(current[section]) }));
+  const cancelRead = useCallback((section: Section, token: number) => {
+    if (reads.current[section]?.token === token) delete reads.current[section];
+  }, []);
+  const finishRead: WorkspaceSnapshots["finishRead"] = useCallback((section, token, value) => {
+    const read = reads.current[section];
+    if (!read || read.token !== token) return;
+    delete reads.current[section];
+    setSnapshots(current => read.changes.reduce((data, change) => change(data), { ...current, [section]: value }));
+  }, []);
+  const beginUpdate: WorkspaceSnapshots["beginUpdate"] = useCallback(section => {
+    const owner = session.current;
+    return change => {
+      if (session.current !== owner) return;
+      const apply = (current: Cache): Cache => ({ ...current, [section]: change(current[section]) });
+      // Merge confirmed changes into a read that was sent before the save completed.
+      reads.current[section]?.changes.push(apply);
+      setSnapshots(apply);
+    };
+  }, []);
+  const clearSection = useCallback((section: Section) => {
+    delete reads.current[section];
+    setSnapshots(current => ({ ...current, [section]: undefined }));
   }, []);
   const clear = useCallback(() => {
-    for (const section of Object.keys(versions.current) as Section[]) versions.current[section]++;
+    session.current++;
+    reads.current = {};
     setSnapshots({});
   }, []);
 
   useEffect(() => observeSessionChanges(clear), [clear]);
 
-  return <SnapshotsContext.Provider value={{ snapshots, startRead, finishRead, update, clear }}>
+  return <SnapshotsContext.Provider value={{ snapshots, startRead, cancelRead, finishRead, beginUpdate, clearSection, clear }}>
     {children}
   </SnapshotsContext.Provider>;
 }

@@ -143,7 +143,7 @@ function Lots({ rules, work, update }: { rules: Settings; work: WorkType; update
 }
 
 export function EstimateSettings({ login, onDirtyChange }: { login: string; onDirtyChange: (dirty: boolean) => void }) {
-  const { snapshots: { rules }, startRead, finishRead, update: updateSnapshot, clear } = useWorkspaceSnapshots();
+  const { snapshots: { rules }, startRead, cancelRead, finishRead, beginUpdate, clearSection, clear } = useWorkspaceSnapshots();
   const [settings, setSettings] = useState(rules);
   const [historical, setHistorical] = useState<RuleSet>();
   const [history, setHistory] = useState<History>();
@@ -167,27 +167,33 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
       if (signal?.aborted) return;
       if (response.status === 401) { clear(); window.location.replace(login); return; }
       if (response.status === 403) {
-        updateSnapshot("rules", () => undefined);
+        clearSection("rules");
         setSettings(undefined);
       }
       if (!response.ok) throw new Error();
       const data: RuleSet = await response.json();
       if (signal?.aborted) return;
       finishRead("rules", readVersion, data);
-      setSettings(data);
+      setSettings(current => current && current.revision > data.revision ? current : data);
       setDirty(false);
     } catch {
       if (!signal?.aborted) setError(loadErrorMessage);
     } finally {
+      cancelRead("rules", readVersion);
       if (!signal?.aborted) setPending(undefined);
     }
-  }, [login, startRead, finishRead, updateSnapshot, clear]);
+  }, [login, startRead, cancelRead, finishRead, clearSection, clear]);
 
   useEffect(() => {
     const controller = new AbortController();
     void read(controller.signal);
     return () => controller.abort();
   }, [read]);
+
+  useEffect(() => {
+    if (!rules || dirty) return;
+    setSettings(current => !current || current.revision < rules.revision ? rules : current);
+  }, [rules, dirty]);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -224,7 +230,7 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
     if (!settings || busy || historical) return;
     setPending("saving");
     setError(undefined);
-    const saveVersion = startRead("rules");
+    const saveRules = beginUpdate("rules");
     try {
       const response = await fetch("/api/settings/rules", {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -240,7 +246,7 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
           (response.status === 422 ? "Vérifiez les seuils, tarifs et pourcentages dans les onglets." : "Enregistrement impossible. Les modifications restent disponibles."));
         return;
       }
-      finishRead("rules", saveVersion, payload);
+      saveRules(current => current && current.revision > payload.revision ? current : payload);
       setSettings(payload);
       setSaved(true);
       setDirty(false);

@@ -53,7 +53,7 @@ export function ProjectListLoading() {
 export function ProjectList({ projects, login }: {
   projects: ProjectSummary[]; login: string;
 }) {
-  const { update, clear } = useWorkspaceSnapshots();
+  const { beginUpdate, clear } = useWorkspaceSnapshots();
   const [search, setSearch] = useState(readProjectSearch);
   const [target, setTarget] = useState<ProjectSummary>();
   const [savingStatus, setSavingStatus] = useState<string>();
@@ -91,6 +91,7 @@ export function ProjectList({ projects, login }: {
     if (document.activeElement === select) statusFocus.current = select;
     setSavingStatus(project.id);
     setNotice({ text: "Enregistrement du statut…" });
+    const updateProjects = beginUpdate("projects");
     try {
       const response = await fetch(`/api/projects/${project.id}/status`, {
         method: "PATCH",
@@ -104,9 +105,10 @@ export function ProjectList({ projects, login }: {
       }
       if (!response.ok) throw new Error();
       const saved: Pick<ProjectSummary, "status" | "updated_at"> = await response.json();
-      update("projects", rows => {
+      updateProjects(rows => {
         const current = rows?.find(row => row.id === project.id);
-        return rows && current ? [{ ...current, ...saved }, ...rows.filter(row => row.id !== project.id)] : rows;
+        if (!rows || !current || Date.parse(current.updated_at) > Date.parse(saved.updated_at)) return rows;
+        return [{ ...current, ...saved }, ...rows.filter(row => row.id !== project.id)];
       });
       setNotice({ text: "Statut enregistré." });
     } catch {
@@ -120,6 +122,7 @@ export function ProjectList({ projects, login }: {
     if (!target || deleting) return;
     setDeleting(true);
     setDeleteError(false);
+    const updateProjects = beginUpdate("projects");
     try {
       const response = await fetch(`/api/projects/${target.id}`, { method: "DELETE" });
       if (response.status === 401) {
@@ -131,7 +134,7 @@ export function ProjectList({ projects, login }: {
       if (!response.ok && response.status !== 404) throw new Error();
       focusAfterDeletion.current = true;
       dialog.current?.close();
-      update("projects", rows => rows?.filter(row => row.id !== target.id));
+      updateProjects(rows => rows?.filter(row => row.id !== target.id));
       setNotice({ text: "Projet supprimé." });
     } catch {
       setDeleteError(true);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
@@ -28,7 +28,9 @@ export function Workspace({ projectId, children, create = false, references, set
   const pathname = usePathname();
   const projectView = projectViews[useSelectedLayoutSegment() ?? ""] ?? "overview";
   const [project, setProject] = useState<ProjectRecord>();
-  const { snapshots: { projects }, startRead, finishRead, update, clear } = useWorkspaceSnapshots();
+  const { snapshots: { projects }, startRead, cancelRead, finishRead, beginUpdate, clearSection, clear } = useWorkspaceSnapshots();
+  const updateProjectList = useMemo(() => beginUpdate("projects"), [beginUpdate]);
+  const [createReady, setCreateReady] = useState(Boolean(create && projects));
   const [overviewReady, setOverviewReady] = useState(false);
   const [error, setError] = useState<LoadError>();
   const [busy, setBusy] = useState(false);
@@ -72,11 +74,11 @@ export function Workspace({ projectId, children, create = false, references, set
         if (projectId && (response.status === 403 || response.status === 404)) {
           setProject(undefined);
           setOverviewReady(false);
-          update("projects", rows => rows?.filter(row => row.id !== projectId));
+          updateProjectList(rows => rows?.filter(row => row.id !== projectId));
           setError({ endpoint: url, message: "Projet introuvable.", retryable: false });
           return;
         }
-        if (response.status === 403) update("projects", () => undefined);
+        if (response.status === 403) clearSection("projects");
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (controller.signal.aborted) return;
@@ -85,6 +87,7 @@ export function Workspace({ projectId, children, create = false, references, set
           if (overview) setOverviewReady(true);
         } else if (requestVersion !== undefined) {
           finishRead("projects", requestVersion, data);
+          if (create) setCreateReady(true);
         }
       } catch {
         if (!controller.signal.aborted) setError({
@@ -92,11 +95,16 @@ export function Workspace({ projectId, children, create = false, references, set
           message: projectId ? "Impossible de charger le projet." : "Impossible de charger les projets.",
           retryable: true,
         });
+      } finally {
+        if (requestVersion !== undefined) cancelRead("projects", requestVersion);
       }
     }
     void read(endpoint);
-    return () => controller.abort();
-  }, [endpoint, login, overview, projectId, revision, startRead, finishRead, update, clear]);
+    return () => {
+      controller.abort();
+      if (requestVersion !== undefined) cancelRead("projects", requestVersion);
+    };
+  }, [endpoint, login, overview, projectId, create, revision, startRead, cancelRead, finishRead, updateProjectList, clearSection, clear]);
 
   useEffect(() => {
     function restore(event: PageTransitionEvent) {
@@ -129,7 +137,7 @@ export function Workspace({ projectId, children, create = false, references, set
     }
   }
 
-  const loading = !standalone && !loadError && (projectId ? !project || (overview && !overviewReady) : !projects);
+  const loading = !standalone && !loadError && (projectId ? !project || (overview && !overviewReady) : create ? !createReady : !projects);
   const projectListView = !standalone && !projectId && !create;
   const hasOverview = overview && overviewReady;
   const feedback = <>
@@ -150,20 +158,23 @@ export function Workspace({ projectId, children, create = false, references, set
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
       {projectListView && <h1>Projets</h1>}
       {!project && feedback}
-      {!standalone && !projectId && projects && (create
-        ? <div className="estimate-flow">
+      {create && createReady && <div className="estimate-flow">
             <EstimateSteps active="project" />
             <h1>Nouvelle estimation</h1>
             <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
             <ProjectForm login={login} onDirtyChange={setUnsaved}
               onSaved={saved => router.replace(`/projets/${saved.id}/travaux`)} />
-          </div>
-        : <ProjectList projects={projects} login={login} />)}
+          </div>}
+      {projectListView && projects && <ProjectList projects={projects} login={login} />}
       {project && <ProjectDetail project={project} view={projectView} login={login}
         saving={unsaved} onDirtyChange={setUnsaved} confirmNavigation={confirmNavigation}
         onSaved={saved => {
           setProject(current => current ? { ...current, ...saved } : current);
-          update("projects", rows => rows?.map(row => row.id === saved.id ? { ...row, ...saved, status: saved.status ?? row.status } : row));
+          updateProjectList(rows => rows?.map(row => {
+            if (row.id !== saved.id || row.name !== project.name || row.address !== project.address
+              || row.property_type !== project.property_type || Number(row.area_m2) !== Number(project.area_m2)) return row;
+            return { ...row, name: saved.name, address: saved.address, property_type: saved.property_type, area_m2: saved.area_m2 };
+          }));
         }}
         onCriteriaSaved={criteria => setProject(current => current?.estimate
           ? { ...current, estimate: { ...current.estimate, ...criteria } } : current)}>
