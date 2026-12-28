@@ -227,6 +227,7 @@ a { color: inherit; }
 .result-main dt { font-weight: 600; }
 .result-main .estimate-total { font-size: clamp(2rem, 4vw, 3.1rem); color: var(--color-accent); font-weight: 750; line-height: 1.1; letter-spacing: -0.035em; overflow-wrap: anywhere; }
 .result-main .result-origin { margin-top: var(--space-2); color: var(--color-text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.budget-range { margin-bottom: var(--space-3); }
 .budget-range-body { padding: var(--space-3); }
 .budget-range-body input { width: 7rem; }
 .budget-range-body dl { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin-bottom: 0; }

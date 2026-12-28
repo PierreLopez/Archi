@@ -193,7 +193,8 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
   const attempted = useRef<Sheet | undefined>(undefined);
   const form = useRef<HTMLFormElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const editing = dirty || Boolean(attempted.current && busy);
+  const pendingLotName = Boolean(adding && name.trim());
+  const editing = dirty || pendingLotName || Boolean(attempted.current && busy);
 
   useEffect(() => {
     onDirtyChange(editing);
@@ -302,7 +303,7 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
   const blocked = Boolean(plan?.lot_conflict && !changeInConflict);
   const invalidDetail = includedLots.some(lot => lot.mode === "items" && !lot.items?.length);
   const canSave = Boolean(plan && !busy && !invalidDetail && !blocked && !conflicts.length
-    && error !== "draft_changed" && error !== "session");
+    && error !== "draft_changed" && !pendingLotName);
   const needsVersion = Boolean(dirty || (!plan?.lot_plan_initialized && !plan?.lots?.length));
 
   function saveAndLeave(leave: () => void) {
@@ -341,7 +342,10 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
     <h2 id="lots-title">Lots concernés</h2>
     <p className="flow-caption">Étape 3 sur 4</p>
     {!plan && busy && <p role="status">Chargement des lots…</p>}
-    {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
+    {error === "session" && <p role="alert">Votre session a expiré.{" "}
+      <a href={login} target="_blank" rel="noopener">Se reconnecter dans un autre onglet</a>
+      {plan && " puis réessayez l’enregistrement."}
+    </p>}
     {error === "criteria_missing" && <p role="alert">Complétez d’abord <a href={`/projets/${projectId}/travaux`}>les critères des travaux</a>.</p>}
     {error === "tariff_missing" && <p role="alert">Saisissez d’abord un tarif dans <a href={resultUrl}>l’estimation</a>.</p>}
     {error === "draft_changed" && <div className="fee-decision">
@@ -365,7 +369,7 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
       }}>Garder ma saisie pour ces lots</button>
     </div>}
     {error === "unavailable" && <p role="alert">{plan ? "Version non confirmée. Votre saisie est toujours disponible." : "Impossible de charger les lots."}</p>}
-    {error === "unavailable" && !plan && <button type="button" className="secondary" disabled={busy}
+    {(error === "unavailable" || error === "session") && !plan && <button type="button" className="secondary" disabled={busy}
       onClick={() => { void request(); }}>Réessayer</button>}
     {error === "invalid" && <p role="alert">Vérifiez les libellés, quantités et montants saisis.</p>}
     {(blocked || error === "lot_allocation") && <p role="alert" className="fee-decision">
@@ -400,13 +404,26 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
         {lots.length === 0 && <p>Aucun lot.</p>}
         {adding ? <div className="add-lot">
           <label>Nom du lot<input list="standard-lots" maxLength={120} value={name}
-            onChange={event => setName(event.target.value)} /></label>
+            onChange={event => {
+              const nextName = event.target.value;
+              setName(nextName);
+              onDirtyChange(dirty || Boolean(nextName.trim()));
+            }}
+            onKeyDown={event => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              addLot();
+            }} /></label>
           <datalist id="standard-lots">
             {plan.lot_catalog?.filter(candidate => !lots.some(lot => lot.key === candidate.key)).map(lot =>
               <option key={lot.key} value={lot.name} />)}
           </datalist>
           <button type="button" onClick={addLot} disabled={!name.trim() || lots.some(lot => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr"))}>Ajouter</button>
-          <button type="button" className="secondary" onClick={() => { setAdding(false); setName(""); }}>Annuler</button>
+          <button type="button" className="secondary" onClick={() => {
+            setAdding(false);
+            setName("");
+            onDirtyChange(dirty);
+          }}>Annuler</button>
         </div> : <button className="secondary" type="button" disabled={includedLots.length >= 60} onClick={() => setAdding(true)}>Ajouter un lot</button>}
         <dl className="lot-budget" aria-live="polite">
           <div><dt>Budget travaux HT</dt><dd>{euros(budget)}</dd></div>
@@ -421,7 +438,7 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
         </details>
         <div className="flow-actions">
           <button type="submit" disabled={!canSave}>
-            {busy ? "Enregistrement…" : error === "unavailable" && attempted.current ? "Réessayer l’enregistrement"
+            {busy ? "Enregistrement…" : (error === "unavailable" || error === "session") && attempted.current ? "Réessayer l’enregistrement"
               : needsVersion ? "Enregistrer et voir l’estimation" : "Voir l’estimation"} <span aria-hidden="true">→</span>
           </button>
         </div>
@@ -430,7 +447,9 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
     <dialog ref={dialog} className="reference-dialog project-delete-dialog" aria-labelledby="lot-departure-title"
       aria-describedby="lot-departure-message" onCancel={event => { event.preventDefault(); closeDeparture(); }}>
       <h2 id="lot-departure-title">Modifications des lots</h2>
-      <p id="lot-departure-message">Enregistrez la saisie pour la retrouver dans l’estimation.</p>
+      <p id="lot-departure-message">{pendingLotName
+        ? "Ajoutez le lot en cours ou annulez sa saisie pour pouvoir enregistrer."
+        : "Enregistrez la saisie pour la retrouver dans l’estimation."}</p>
       <div className="flow-actions">
         <button type="button" className="secondary" autoFocus onClick={closeDeparture}>Rester sur les lots</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => {

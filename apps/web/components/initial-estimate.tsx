@@ -39,12 +39,17 @@ const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
-function priceOrigin({ source, rule_source, comparables }: Result) {
+function priceOrigin({ source, rule_source, comparables, grid_weight, comparable_weight }: Result) {
   if (source === "manual") return "Tarif manuel";
   const grid = rule_source === "personal" ? "Grille personnalisée" : "Grille par défaut";
   if (source === "grid") return `${grid} · Aucun comparable`;
   const count = comparables.length;
-  return `${grid} · ${count} ${count === 1 ? "chantier comparable" : "chantiers comparables"}`;
+  const contributions = [];
+  if (Number(grid_weight) > 0) contributions.push(`${grid} à ${pct(grid_weight)}`);
+  if (Number(comparable_weight) > 0) {
+    contributions.push(`${count} ${count === 1 ? "chantier comparable" : "chantiers comparables"} à ${pct(comparable_weight)}`);
+  }
+  return contributions.join(" · ");
 }
 
 function scenarioAmount(budget: string, variation: number) {

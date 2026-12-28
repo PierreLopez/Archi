@@ -284,3 +284,52 @@ test("quitter les lots demande un choix et attend la confirmation de la sauvegar
   await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
   expect(attempts).toBe(2);
 });
+
+test("un ajout inachevé reste sur la page et Entrée ajoute le lot à la saisie", async ({ page }) => {
+  let baseRequests = 0;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    baseRequests++;
+    expect(route.request().postDataJSON()).toEqual({});
+    return route.fulfill({ json: plan });
+  });
+  await page.goto(`${path}/lots`);
+  await page.getByRole("button", { name: "Ajouter un lot" }).click();
+  const field = page.getByRole("textbox", { name: "Nom du lot" }).or(page.getByRole("combobox", { name: "Nom du lot" }));
+  await field.fill("Serrurerie");
+  await page.getByRole("navigation", { name: "Navigation du projet" }).getByRole("link", { name: "Estimation", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Modifications des lots" });
+  await expect(dialog.getByText(/Ajoutez le lot en cours/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Enregistrer et quitter" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Rester sur les lots" }).click();
+  await expect(field).toHaveValue("Serrurerie");
+  await field.press("Enter");
+  await expect(page.getByRole("checkbox", { name: "Inclure le lot Serrurerie" })).toBeChecked();
+  await expect(page).toHaveURL(/\/lots$/);
+  expect(baseRequests).toBe(1);
+});
+
+test("une session expirée conserve la version à enregistrer et autorise une relance", async ({ page }) => {
+  const submissions: unknown[] = [];
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    const { lot_sheet } = route.request().postDataJSON();
+    if (lot_sheet) {
+      submissions.push(lot_sheet);
+      if (submissions.length === 1) return route.fulfill({ status: 401 });
+    }
+    return route.fulfill({ json: plan });
+  });
+  await page.goto(`${path}/lots`);
+  await page.locator("summary").filter({ hasText: "Électricité" }).click();
+  const price = page.getByRole("spinbutton", { name: "Montant du lot HT" });
+  await price.fill("850");
+  await page.getByRole("button", { name: "Enregistrer et voir l’estimation" }).click();
+  const reconnect = page.getByRole("link", { name: "Se reconnecter dans un autre onglet" });
+  await expect(reconnect).toHaveAttribute("target", "_blank");
+  await expect(price).toHaveValue("850");
+  await page.getByRole("button", { name: "Réessayer l’enregistrement" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  expect(submissions).toHaveLength(2);
+  expect(submissions[1]).toEqual(submissions[0]);
+});
