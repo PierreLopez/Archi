@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ConfirmNavigation } from "./navigation-guard";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { formatEstimateAmount as amount } from "./estimate-amount";
 import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSettings } from "./architect-fees";
 
@@ -178,6 +178,10 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   const lastOptions = useRef<Options>({});
   const [feeDirty, setFeeDirty] = useState(false);
   const [correcting, setCorrecting] = useState(false);
+  const correctionButton = useRef<HTMLButtonElement>(null);
+  const correctionTitle = useRef<HTMLHeadingElement>(null);
+  const restoreCorrectionFocus = useRef(false);
+  const [feesOpen, setFeesOpen] = useState(false);
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [workDirty, setWorkDirty] = useState(false);
   const [changedSinceRequest, setChangedSinceRequest] = useState(false);
@@ -191,6 +195,14 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [dirty, onDirtyChange]);
+
+  useLayoutEffect(() => {
+    if (correcting) correctionTitle.current?.focus();
+    else if (restoreCorrectionFocus.current) {
+      correctionButton.current?.focus();
+      restoreCorrectionFocus.current = false;
+    }
+  }, [correcting]);
 
   const promoteTariff = useCallback(async (id: string, price: string) => {
     try {
@@ -239,6 +251,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       }
       if (options.fee_settings) setFeeDirty(false);
       if (options.correction) {
+        restoreCorrectionFocus.current = true;
         setCorrectionDirty(false);
         setCorrecting(false);
       }
@@ -285,10 +298,10 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       {canEditWork && !correcting && error !== "criteria_missing" &&
         <Link href={`/projets/${projectId}/travaux`} onNavigate={confirmNavigation}>Modifier les travaux</Link>}
     </div>
-    <p className="flow-caption">{result?.adjusted && result.version ?
+    {result && <p className="flow-caption">{result.version ?
       <>Version du <time dateTime={result.version.created_at}>{dateFR.format(new Date(result.version.created_at))}</time></>
-      : "Résultat provisoire"}</p>
-    {busy && <p role="status">Calcul de l’estimation…</p>}
+      : "Résultat provisoire"}</p>}
+    {busy && <p role="status">{result ? "Calcul de l’estimation…" : "Chargement de l’estimation…"}</p>}
     {!result && !busy && <p>Estimation non calculée.</p>}
     {error === "criteria_missing" && <>
       <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>
@@ -311,30 +324,72 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
           <dt>{result.adjusted ? "Budget retenu HT" : "Budget travaux HT"}</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd>
           <dd className="result-origin">Base du calcul · {priceOrigin(result)}</dd>
         </dl>
-        <dl className="result-side">
-          <dt className="visually-hidden">Prix au m² HT</dt>
-          <dd className="result-unit">{amount(result.price_per_m2_ht)}/m² <small>HT</small></dd>
-          <dt>Honoraires HT</dt>
-          <dd>
-            <strong>{fees?.amount_ht != null ? amount(fees.amount_ht) : fees?.decision_required ? "À confirmer" : "À calculer"}</strong>
-            {fees && !fees.decision_required && <small className="fee-hint">
+        <div className="result-side">
+          <dl>
+            <dt>Honoraires HT</dt>
+            <dd className="result-fee">{fees?.decision_required ? "À confirmer" : fees?.amount_ht != null ? amount(fees.amount_ht) : "À calculer"}</dd>
+            {fees && !fees.decision_required && <dd className="fee-hint">
               {feeModeNames[fees.settings.mode]}{fees.effective_rate !== null && ` · ${pct(fees.effective_rate)}`}
-            </small>}
-            {!fees?.decision_required && <label className="result-mission">
-              <span className="visually-hidden">Mission</span>
-              <select className="archi-select" value={(busy && lastOptions.current.fee_settings?.mission) || fees?.settings.mission || ""}
-                disabled={busy || feeDirty || correctionDirty} onChange={(event) => {
-                  const mission = event.target.value as FeeSettings["mission"];
-                  if (mission) void calculate({ fee_settings: { ...(fees?.settings ?? { mode: "grid" }), mission } });
-                }}>
-                <option value="" disabled>Choisir une mission</option>
-                {Object.entries(shortMissions).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-              </select>
-            </label>}
-          </dd>
-        </dl>
-
+            </dd>}
+            <dt className="visually-hidden">Prix au m² HT</dt>
+            <dd className="result-unit">{amount(result.price_per_m2_ht)}/m² HT</dd>
+          </dl>
+        </div>
       </div>
+      {(result.version || (fees && !fees.decision_required)) && <div className="fee-form-actions estimate-actions">
+        {result.version && <>
+          <button ref={correctionButton} className="secondary" type="button" aria-expanded={correcting}
+            aria-controls={correcting ? "budget-correction" : undefined} disabled={busy || feeDirty || workDirty || correcting}
+            onClick={() => { setFeesOpen(false); setCorrecting(true); }}>Ajuster le budget</button>
+          <Link className="action" href={`/projets/${projectId}/lots`} onNavigate={confirmNavigation}>Affiner par lot <span aria-hidden="true">→</span></Link>
+        </>}
+        {fees && !fees.decision_required && <button className="secondary" type="button" aria-expanded={feesOpen}
+          aria-controls="fee-adjustment" disabled={correcting}
+          onClick={() => setFeesOpen(open => !open)}>Ajuster les honoraires</button>}
+      </div>}
+      {result.version && correcting && <section id="budget-correction" className="estimate-sources correction-editor" aria-labelledby="correction-title">
+        <h2 id="correction-title" tabIndex={-1} ref={correctionTitle}>Ajuster le budget</h2>
+        {retryCorrection && <>
+          <p role="alert">La version n’a pas pu être enregistrée. Les données saisies restent disponibles.</p>
+          <button type="button" className="secondary" disabled={busy || changedSinceRequest}
+            onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
+        </>}
+        {result.lots?.some(lot => lot.mode === "items") && (
+          <p className="fee-hint">Les lots dont le montant change repassent en montant global. Leurs postes restent disponibles.</p>
+        )}
+        <CorrectionForm version={result.version} lots={result.lot_conflict ? [] : result.lot_options ?? []} disabled={busy || feeDirty || workDirty || error === "draft_changed"}
+          onChange={() => { setCorrectionDirty(true); setChangedSinceRequest(true); }}
+          onSave={(correction) => { void calculate({ correction }); }}
+          onCancel={() => {
+            restoreCorrectionFocus.current = true;
+            setCorrecting(false);
+            setCorrectionDirty(false);
+            setChangedSinceRequest(true);
+          }} />
+      </section>}
+      {fees && !fees.decision_required && <section id="fee-adjustment" className="estimate-sources fee-details" hidden={!feesOpen}
+        aria-labelledby="fee-adjustment-title">
+        <h3 id="fee-adjustment-title">Réglage des honoraires</h3>
+        {fees.amount_ttc != null && fees.vat != null && <dl className="fee-breakdown">
+          <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
+          <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
+        </dl>}
+        <ArchitectFeesForm key={`${adjustRevision}:${JSON.stringify(fees.settings)}`}
+          fees={fees} busy={busy || correctionDirty} onDirty={() => { setFeeDirty(true); setChangedSinceRequest(true); }}
+          onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
+          onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
+      </section>}
+      {!fees?.decision_required && <label className="result-mission">
+        Mission
+        <select className="archi-select" value={(busy && lastOptions.current.fee_settings?.mission) || fees?.settings.mission || ""}
+          disabled={busy || feeDirty || correcting} onChange={(event) => {
+            const mission = event.target.value as FeeSettings["mission"];
+            if (mission) void calculate({ fee_settings: { ...(fees?.settings ?? { mode: "grid" }), mission } });
+          }}>
+          <option value="" disabled>Choisir une mission</option>
+          {Object.entries(shortMissions).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+      </label>}
       <dl className="result-tax">
         <div><dt>{(result.vat_breakdown?.length ?? 0) > 1 ? "TVA" : `TVA (${pct(result.vat_breakdown?.[0]?.rate ?? result.vat_rate)})`}</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
@@ -381,40 +436,9 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
         </li>)}</ul>
       </section>}
       {result.version && <>
-        {!correcting && <div className="fee-form-actions">
-          <button className="secondary" type="button" disabled={busy || feeDirty || workDirty}
-            onClick={() => { setCorrecting(true); }}>Ajuster le budget</button>
-          <Link className="action" href={`/projets/${projectId}/lots`} onNavigate={confirmNavigation}>Affiner par lot <span aria-hidden="true">→</span></Link>
-        </div>}
-        {correcting && <section className="estimate-sources correction-editor" aria-labelledby="correction-title">
-          <h2 id="correction-title">Ajuster le budget</h2>
-          {retryCorrection && <>
-            <p role="alert">La version n’a pas pu être enregistrée. Les données saisies restent disponibles.</p>
-            <button type="button" className="secondary" disabled={busy || changedSinceRequest}
-              onClick={() => { void calculate(lastOptions.current); }}>Réessayer</button>
-          </>}
-          {result.lots?.some(lot => lot.mode === "items") && (
-            <p className="fee-hint">Les lots dont le montant change repassent en montant global. Leurs postes restent disponibles.</p>
-          )}
-          <CorrectionForm version={result.version} lots={result.lot_conflict ? [] : result.lot_options ?? []} disabled={busy || feeDirty || workDirty || error === "draft_changed"}
-            onChange={() => { setCorrectionDirty(true); setChangedSinceRequest(true); }}
-            onSave={(correction) => { void calculate({ correction }); }}
-            onCancel={() => { setCorrecting(false); setCorrectionDirty(false); setChangedSinceRequest(true); }} />
-        </section>}
         <CorrectionHistory key={result.version.id} current={result.version.id} projectId={projectId} amount={amount} />
         <Link className="reference-back" href={`/projets/${projectId}/historique`} onNavigate={confirmNavigation}>Voir toutes les versions</Link>
       </>}
-      {fees && !fees.decision_required && <details className="estimate-sources fee-details">
-        <summary>Ajuster les honoraires</summary>
-        {fees.amount_ttc != null && fees.vat != null && <dl className="fee-breakdown">
-          <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
-          <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
-        </dl>}
-        <ArchitectFeesForm key={`${adjustRevision}:${JSON.stringify(fees.settings)}`}
-          fees={fees} busy={busy || correctionDirty} onDirty={() => { setFeeDirty(true); setChangedSinceRequest(true); }}
-          onCancel={feeDirty ? () => { setFeeDirty(false); setChangedSinceRequest(true); setAdjustRevision((value) => value + 1); } : undefined}
-          onSave={(fee_settings) => { void calculate({ fee_settings }); }} />
-      </details>}
       <EstimateSources result={result} onReference={(id, link) => { referenceLink.current = link; setReference(id); }} disabled={dirty || busy}
         onRecalculate={result.version ? () => {
           if (result.version && window.confirm("Créer une nouvelle version avec les règles actuelles ? Les ajustements précédents seront conservés dans les versions précédentes.")) {

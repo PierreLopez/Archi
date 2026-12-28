@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signOut } from "./helpers/workspace";
 
 const draft = {
   id: "11111111-1111-1111-1111-111111111111", name: "Maison des Érables", address: "12 rue des Jardins, 75000 Paris",
@@ -19,6 +20,7 @@ test("lire les montants, rechercher et retrouver le filtre au retour", async ({ 
   const rows = page.getByRole("listitem");
   await expect(rows.first()).toContainText(estimated.name);
   await expect(rows.first()).toContainText(estimated.address);
+  await expect(rows.first()).toContainText("Budget courant HT");
   await expect(rows.first()).toContainText("130 m²");
   await expect(rows.first()).toContainText(/185\s500,50\s€ HT/);
   await expect(rows.first()).toContainText(/0,00\s€ HT/);
@@ -50,7 +52,7 @@ test("lire les montants, rechercher et retrouver le filtre au retour", async ({ 
   await expect(search).toBeFocused();
   await expect(rows).toHaveCount(2);
   await search.fill("erables");
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await signOut(page);
   await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
   await page.goto("/projets");
   await expect(search).toHaveValue("");
@@ -66,7 +68,7 @@ test("récupérer après une erreur de chargement et créer un premier projet", 
   await expect(page.getByText("Aucun projet enregistré.")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("projets-vides.png") });
   await page.getByRole("link", { name: "Créer un projet" }).click();
-  await expect(page.getByRole("heading", { name: "Nouvelle estimation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nouveau projet" })).toBeVisible();
 });
 
 test("modifier le statut, signaler un échec et conserver le statut après rechargement", async ({ page }) => {
@@ -92,7 +94,7 @@ test("modifier le statut, signaler un échec et conserver le statut après recha
   await expect(status.locator("option")).toHaveText(["Brouillon", "En cours", "Envoyée au client", "Acceptée", "Refusée", "Archivée"]);
   await status.focus();
   await status.selectOption("sent");
-  await expect(page.getByRole("button", { name: `Supprimer ${draft.name}` })).toBeDisabled();
+  await expect(page.getByLabel(`Supprimer ${draft.name}`)).toBeDisabled();
   pending.finish();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Impossible de modifier le statut");
   await expect(status).toHaveValue("draft");
@@ -115,15 +117,25 @@ test("annuler au clavier, puis confirmer une suppression avec nouvelle tentative
   await page.goto("/projets");
   const remove = page.getByRole("button", { name: `Supprimer ${draft.name}` });
   const dialog = page.getByRole("dialog");
+  const actions = page.getByLabel(`Actions pour ${draft.name}`);
+  await expect(remove).toBeHidden();
+  await actions.press("Enter");
+  await expect(remove).toBeVisible();
+  await remove.press("Escape");
+  await expect(actions).toBeFocused();
+  await expect(remove).toBeHidden();
+  await actions.click();
   await remove.click();
   await expect(dialog.getByRole("button", { name: "Annuler" })).toBeFocused();
   await expect(dialog).toContainText(draft.name);
   await page.screenshot({ path: test.info().outputPath("projets-suppression.png") });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(remove).toBeFocused();
+  await expect(actions).toBeFocused();
+  await expect(remove).toBeHidden();
   expect(attempts).toBe(0);
 
+  await actions.click();
   await remove.click();
   await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Impossible de supprimer le projet.");
@@ -133,4 +145,31 @@ test("annuler au clavier, puis confirmer une suppression avec nouvelle tentative
   await expect(page.getByRole("link", { name: "Créer un projet" })).toBeFocused();
   await page.reload();
   await expect(page.getByText("Aucun projet enregistré.")).toBeVisible();
+});
+
+test("la création identifie le projet et protège le retour avec des champs saisis", async ({ page }) => {
+  let writes = 0;
+  await page.route("**/api/projects", route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    writes++;
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto("/projets/nouveau");
+  await expect(page.getByRole("heading", { name: "Nouveau projet" })).toBeVisible();
+  await expect(page.locator('[aria-current="step"]')).toHaveText(/Projet/);
+  await expect(page.getByText(/Étape 1 sur 4/)).toBeVisible();
+  const back = page.getByRole("link", { name: "Retour aux projets" });
+  await page.screenshot({ path: test.info().outputPath("nouveau-projet.png") });
+  await back.click();
+  await expect(page).toHaveURL(/\/projets$/);
+  await page.getByRole("link", { name: "Créer un projet" }).click();
+  const name = page.getByLabel("Nom du projet");
+  await name.fill("Projet fictif");
+  page.once("dialog", dialog => dialog.dismiss());
+  await back.press("Enter");
+  await expect(name).toHaveValue("Projet fictif");
+  page.once("dialog", dialog => dialog.accept());
+  await back.press("Enter");
+  await expect(page).toHaveURL(/\/projets$/);
+  expect(writes).toBe(0);
 });

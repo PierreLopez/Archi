@@ -44,7 +44,7 @@ export function SignInForm({ destination, activated }: { destination: string; ac
   }
 
   return <AuthPanel title="Connexion">
-    <p>Accédez à votre espace avec le compte créé sur invitation.</p>
+    <p>Accès sur invitation uniquement.</p>
     {activated && <p role="status">Votre compte est activé. Vous pouvez vous connecter.</p>}
     <form method="post" onSubmit={submit}>
       <label>Adresse e-mail<input name="email" type="email" autoComplete="username" required /></label>
@@ -52,6 +52,7 @@ export function SignInForm({ destination, activated }: { destination: string; ac
       {notice && <p role="alert">{notice}</p>}
       <button disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
     </form>
+    <p className="auth-help">Mot de passe oublié ou invitation perdue ? Contactez la personne qui gère les accès à Archi.</p>
   </AuthPanel>;
 }
 

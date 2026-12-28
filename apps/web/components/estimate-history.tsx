@@ -50,6 +50,10 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   const olderAllocated = older.lots_allocated ?? before.size > 0;
   const newerAllocated = newer.lots_allocated ?? lots.size > 0;
 
+  const budgetChange = money(pennies(newer.budget_ht) - pennies(older.budget_ht), true);
+  const feesChange = older.fees_ht !== null && newer.fees_ht !== null
+    ? money(pennies(newer.fees_ht) - pennies(older.fees_ht), true) : "—";
+
   function line(label: string, a: string | null, b: string | null, lotKey?: string) {
     const comparable = lotKey ? olderAllocated && newerAllocated : a !== null && b !== null;
     return <tr key={lotKey ?? label}>
@@ -61,6 +65,11 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
   }
 
   return <>
+    <dl className="reference-totals history-summary">
+      <div><dt>Écart du budget travaux HT</dt><dd>{budgetChange}</dd></div>
+      <div><dt>Écart des honoraires HT</dt><dd>{feesChange}</dd></div>
+    </dl>
+    <p className="history-scroll-hint source-note">Faire défiler le tableau pour voir le détail des écarts.</p>
     <div className="settings-scroll" role="region" tabIndex={0} aria-label="Tableau des écarts" onKeyDown={event => {
       const region = event.currentTarget;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -77,8 +86,7 @@ function ComparedVersions({ older, newer }: { older: Detail; newer: Detail }) {
         <tbody>
           {line("Budget travaux", older.budget_ht, newer.budget_ht)}
           <tr><th scope="row">Honoraires</th><td>{feeLabel(older)}</td><td>{feeLabel(newer)}</td>
-            <td>{older.fees_ht !== null && newer.fees_ht !== null
-              ? money(pennies(newer.fees_ht) - pennies(older.fees_ht), true) : "—"}</td>
+            <td>{feesChange}</td>
           </tr>
           {keys.map(key => line(lots.get(key)?.name ?? before.get(key)?.name ?? key,
             before.get(key)?.amount_ht ?? null, lots.get(key)?.amount_ht ?? null, key))}
@@ -249,30 +257,37 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
     {notice && <p role="status">{notice}</p>}
     {history && (history.versions.length === 0 ? <p>Aucune estimation enregistrée.</p> : <>
       {!history.before && history.versions.length === 1 && <p>Deux versions sont nécessaires pour comparer les estimations.</p>}
-      <div className="settings-scroll" role="region" tabIndex={0} aria-label="Versions enregistrées">
-        <table className="settings-table history-versions">
-          <thead><tr>
-            <th scope="col"><span className="visually-hidden">Sélection</span></th><th scope="col">Version</th>
-            <th scope="col">Budget HT</th><th scope="col"><span className="visually-hidden">Détail</span></th>
+      {history.versions.length >= 2 && <div className="history-selection">
+        <p id="history-compare-help">Sélectionnez deux versions pour les comparer.</p>
+        <p role="status">{chosen.length}/2 sélectionnées</p>
+      </div>}
+      <div className="history-version-list">
+        <table className="settings-table history-versions" role="table" aria-label="Versions enregistrées">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col">Version</th><th scope="col">Budget travaux HT</th>
+            <th scope="col"><span className="visually-hidden">Détail</span></th>
+            <th scope="col"><span className="visually-hidden">Comparaison</span></th>
           </tr></thead>
-          <tbody>{history.versions.map(row => {
+          <tbody role="rowgroup">{history.versions.map(row => {
             const status = row.id === history.initial ? "Initiale" : labels[row.target ?? ""] ?? "Version enregistrée";
             const label = row.name || status;
             const checked = chosen.includes(row.id);
-            return <tr key={row.id}>
-              <td><label className="history-select">
-                <input type="checkbox" checked={checked}
-                  aria-label={`Comparer ${label.toLowerCase()} du ${dateLabel(row)}`}
-                  disabled={busy || (!checked && chosen.length === 2) || history.versions.length < 2}
-                  onChange={() => setChosen(selected => checked ? selected.filter(id => id !== row.id) : [...selected, row.id])} />
-              </label></td>
-              <th scope="row"><strong>{label}</strong><VersionDate version={row} />
+            return <tr key={row.id} role="row">
+              <th scope="row" role="rowheader" className="history-version-name"><strong>{label}</strong><VersionDate version={row} />
                 {row.name && (row.id === history.initial || row.target) && <small className="history-current">{status}</small>}
                 {row.id === history.current && <small className="history-current">Version courante</small>}
                 {row.id === history.approved && <small className="history-current">Budget validé</small>}
               </th>
-              <td>{amount(row.budget_ht)}</td>
-              <td><button className="secondary" type="button" disabled={busy} onClick={() => { void show([row.id]); }}>Voir</button></td>
+              <td role="cell" className="history-version-budget"><span aria-hidden="true">Budget travaux HT</span>{amount(row.budget_ht)}</td>
+              <td role="cell" className="history-version-view"><button className="secondary" type="button" disabled={busy}
+                onClick={() => { void show([row.id]); }}>Voir</button></td>
+              <td role="cell" className="history-version-compare"><label className="history-select">
+                <input type="checkbox" checked={checked}
+                  aria-label={`Comparer ${label.toLowerCase()} du ${dateLabel(row)}`}
+                  disabled={busy || (!checked && chosen.length === 2) || history.versions.length < 2}
+                  onChange={() => setChosen(selected => checked ? selected.filter(id => id !== row.id) : [...selected, row.id])} />
+                <span aria-hidden="true">Comparer</span>
+              </label></td>
             </tr>;
           })}</tbody>
         </table>
@@ -280,7 +295,9 @@ export function EstimateHistory({ projectId, login }: { projectId: string; login
       <div className="flow-actions">
         {history.before && <button type="button" className="secondary" disabled={busy}
           onClick={() => { void load(history.before ?? undefined); }}>Versions précédentes</button>}
-        <button type="button" disabled={busy || chosen.length !== 2} onClick={() => { void show(chosen); }}>Comparer les versions</button>
+        <button type="button" disabled={busy || chosen.length !== 2}
+          aria-describedby={history.versions.length >= 2 ? "history-compare-help" : undefined}
+          onClick={() => { void show(chosen); }}>Comparer les versions</button>
       </div>
     </>)}
     {details.length === 1 && <section className="history-detail" aria-labelledby="version-detail-title">

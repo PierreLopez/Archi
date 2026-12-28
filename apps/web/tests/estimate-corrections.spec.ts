@@ -95,3 +95,47 @@ test("l’ajustement du prix au m² et d’un lot utilise le montant du champ ch
     { target: "lot", lot_key: "electricity", amount_ht: "14000", comment: "" },
   ]);
 });
+
+test("les actions précèdent les sept lots et l’annulation rend le focus sans écrire", async ({ page }) => {
+  let requests = 0;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    requests++;
+    return route.fulfill({ json: {
+      ...result,
+      fees: { amount_ht: "0.00", amount_ttc: "0.00", vat: "0.00", effective_rate: "0", settings: { mode: "manual", mission: "full", amount_ht: "0.00" } },
+      lots: Array.from({ length: 7 }, (_, index) => ({ key: `lot-${index}`, name: `Lot ${index + 1}`, amount_ht: "1000.00" })),
+    } });
+  });
+  await page.goto(path);
+  const edit = page.getByRole("button", { name: "Ajuster le budget" });
+  const detail = page.getByRole("link", { name: "Affiner par lot" });
+  const fees = page.getByRole("button", { name: "Ajuster les honoraires" });
+  const breakdown = page.getByRole("heading", { name: "Répartition par lot" });
+  await expect(breakdown).toBeVisible();
+  for (const action of [edit, detail, fees]) {
+    expect((await action.boundingBox())!.y).toBeLessThan((await breakdown.boundingBox())!.y);
+    expect((await action.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height);
+  }
+  await expect(detail).toHaveAttribute("href", `/projets/${projectId}/lots`);
+  const banner = page.locator(".result-banner");
+  await expect(banner.getByText("0,00 €", { exact: true })).toBeVisible();
+  const amountSize = await banner.getByText("0,00 €", { exact: true }).evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const unitSize = await banner.getByText(/€\/m² HT/).evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  expect(amountSize).toBeGreaterThan(unitSize);
+  await fees.press("Enter");
+  await expect(page.getByRole("region", { name: "Réglage des honoraires" })).toBeVisible();
+  await fees.press("Enter");
+  await edit.press("Enter");
+  const title = page.getByRole("heading", { name: "Ajuster le budget" });
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Montant à modifier")).toBeFocused();
+  const cancel = page.getByRole("button", { name: "Annuler" });
+  await cancel.press("Enter");
+  await expect(edit).toBeFocused();
+  await expect(title).toBeHidden();
+  await expect(page.getByText(/Version du/)).toBeVisible();
+  expect(requests).toBe(1);
+  await page.screenshot({ path: test.info().outputPath("actions-estimation.png"), fullPage: true });
+});

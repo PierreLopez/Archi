@@ -191,3 +191,27 @@ test("annuler puis accepter une navigation Avant sans Navigation API", async ({ 
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
 });
+
+test("la déconnexion reste dans le menu à 320 px et suit les liens au clavier", async ({ page, isMobile, browserName }) => {
+  test.skip(!isMobile, "Vérification de la navigation mobile étroite");
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.route("**/api/projects", route => route.fulfill({ json: [] }));
+  await page.route("**/api/auth/sign-out", route => route.fulfill({ status: 204 }));
+  await page.goto("/projets");
+  const toggle = menu(page);
+  const logout = page.getByRole("button", { name: "Se déconnecter" });
+  await expect(toggle).toHaveAccessibleName(/Menu.*Projets/);
+  await expect(logout).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await openNavigation(page);
+  await navigation(page).getByRole("link", { name: "Paramètres" }).focus();
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(logout).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath("navigation-320.png") });
+  await logout.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(logout).toBeHidden();
+  await openNavigation(page);
+  await logout.press("Enter");
+  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
+});

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signOut } from "./helpers/workspace";
 
 const project = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -200,7 +201,7 @@ test("le retour du navigateur après déconnexion réinitialise la liste", async
   await expect(page.getByRole("link", { name: project.name, exact: true })).toBeVisible();
   await openSection(page, "Références");
   await expect(page.getByRole("heading", { name: "Chantiers de référence" })).toBeVisible();
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await signOut(page);
   await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
   await page.goBack();
 

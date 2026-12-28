@@ -155,3 +155,21 @@ test("changer uniquement le tarif conserve la précision du taux enregistré", a
   await expect(page.getByText(/1\s400,00.*m²/).first()).toBeVisible();
   expect(calls).toBe(2);
 });
+
+for (const saved of [false, true]) {
+  test(`le chargement annonce le résultat ${saved ? "enregistré" : "provisoire"} après réception`, async ({ page }) => {
+    let release!: () => void;
+    const loading = new Promise<void>(resolve => { release = resolve; });
+    await page.route(api, route => route.fulfill({ json: project }));
+    await page.route(`${api}/initial-estimate`, async route => {
+      await loading;
+      await route.fulfill({ json: saved ? { ...result, version: { id: "1", created_at: "2026-12-22T11:00:00Z" } } : result });
+    });
+    await page.goto(path);
+    await expect(page.getByRole("status")).toHaveText("Chargement de l’estimation…");
+    await expect(page.getByText("Résultat provisoire")).toBeHidden();
+    release();
+    await expect(page.getByText(saved ? /Version du/ : "Résultat provisoire")).toBeVisible();
+    await expect(page.locator(".result-fee")).toHaveText("À calculer");
+  });
+}

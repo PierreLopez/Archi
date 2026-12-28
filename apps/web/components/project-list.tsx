@@ -61,7 +61,7 @@ export function ProjectList({ projects, login }: {
   const [deleteError, setDeleteError] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const dialog = useRef<HTMLDialogElement>(null);
-  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const deleteTrigger = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const createLink = useRef<HTMLAnchorElement>(null);
   const statusFocus = useRef<HTMLSelectElement>(null);
@@ -166,7 +166,7 @@ export function ProjectList({ projects, login }: {
         </div>
         <dl className="project-facts">
           <div><dt>Surface</dt><dd>{number.format(Number(project.area_m2))} m²</dd></div>
-          <div><dt>Budget retenu</dt><dd>{amount(project.budget_ht)}</dd></div>
+          <div><dt>Budget courant HT</dt><dd>{amount(project.budget_ht)}</dd></div>
           <div><dt>Honoraires</dt><dd>{amount(project.fees_ht)}</dd></div>
           <div><dt>Modifié le</dt><dd>{project.updated_at
             ? <time dateTime={project.updated_at}>{date.format(new Date(project.updated_at))}</time> : "—"}</dd></div>
@@ -177,16 +177,26 @@ export function ProjectList({ projects, login }: {
             onChange={event => void changeStatus(project, event.target.value as ProjectStatus, event.currentTarget)}>
             {Object.entries(projectStatuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
-          <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
-            disabled={savingStatus === project.id}
-            onClick={event => {
-              deleteTrigger.current = event.currentTarget;
-              setTarget(project);
-              setDeleteError(false);
-              dialog.current?.showModal();
-            }}>
-            Supprimer
-          </button>
+          <details className="project-actions" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }} onKeyDown={event => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.preventDefault();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+            <summary aria-label={`Actions pour ${project.name}`}>Actions</summary>
+            <div className="project-actions-panel">
+              <button type="button" className="project-delete" aria-label={`Supprimer ${project.name}`}
+                disabled={savingStatus === project.id} onClick={event => {
+                  const actions = event.currentTarget.closest("details");
+                  deleteTrigger.current = actions?.querySelector("summary") ?? null;
+                  setTarget(project);
+                  setDeleteError(false);
+                  dialog.current?.showModal();
+                }}>Supprimer</button>
+            </div>
+          </details>
         </div>
       </li>)}
     </ul>}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signOut } from "./helpers/workspace";
 
 const project = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -38,7 +39,7 @@ test("connexion, rechargement puis déconnexion", async ({ page }) => {
   await expect(page.getByText("Aucun projet enregistré.")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Projets" })).toBeVisible();
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await signOut(page);
   await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
   await page.goto("/projets");
   await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
@@ -116,7 +117,22 @@ test("la déconnexion masque les projets dans l’autre onglet", async ({ page, 
   await Promise.all([page.goto("/projets"), secondTab.goto("/projets")]);
   await expect(page.getByText(project.name)).toBeVisible();
   await expect(secondTab.getByText(project.name)).toBeVisible();
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await signOut(page);
   await expect(secondTab.getByRole("heading", { name: "Connexion" })).toBeVisible();
   await expect(secondTab.getByText(project.name)).toHaveCount(0);
+});
+
+test("la connexion indique à qui s’adresser avec un zoom de 200 %", async ({ page, isMobile }) => {
+  await page.goto("/");
+  await expect(page.getByText("Accès sur invitation uniquement.")).toBeVisible();
+  await expect(page.getByText(/Mot de passe oublié ou invitation perdue/)).toContainText("Contactez la personne qui gère les accès à Archi.");
+  if (isMobile) {
+    await page.setViewportSize({ width: 640, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
+    expect(await page.evaluate(() => document.documentElement.getBoundingClientRect().width)).toBeLessThanOrEqual(640);
+    const help = page.getByText(/Mot de passe oublié ou invitation perdue/);
+    const box = (await help.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(640);
+    await expect(help).toBeVisible();
+  }
 });

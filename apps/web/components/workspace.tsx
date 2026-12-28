@@ -217,8 +217,9 @@ export function Workspace({ projectId, children, create = false, references, set
       {projectListView && <h1>Projets</h1>}
       {!project && feedback}
       {create && createReady && <div className="estimate-flow">
+            <Link className="reference-back" href="/projets" onNavigate={confirmNavigation}>← Retour aux projets</Link>
             <EstimateSteps active="project" />
-            <h1>Nouvelle estimation</h1>
+            <h1>Nouveau projet</h1>
             <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
             <ProjectForm login={login} onDirtyChange={setUnsaved}
               onSaved={saved => router.replace(`/projets/${saved.id}/travaux`)} />
