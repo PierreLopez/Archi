@@ -10,6 +10,34 @@ const reference = {
 };
 const detail = { reference, lot_names: { electricity: "Électricité" } };
 
+test("la pagination et le menu restent disponibles pendant le défilement des références", async ({ page }) => {
+  const references = Array.from({ length: 24 }, (_, index) => ({
+    ...reference, id: `reference-${index + 1}`, name: `Chantier témoin ${index + 1}`,
+  }));
+  await page.route("**/api/references?page=1", route => route.fulfill({ json: { references, next: 2 } }));
+  await page.route("**/api/references?page=2", route => route.fulfill({ json: { references: [reference], next: null } }));
+  await page.goto("/references");
+  const list = page.getByRole("region", { name: "Liste des chantiers" });
+  const next = page.getByRole("button", { name: "Page suivante" });
+  await expect(next).toBeInViewport({ ratio: 1 });
+  const listPosition = await list.boundingBox();
+  const menu = page.getByRole("button", { name: /Menu.*Références/ });
+  if (await menu.isVisible()) {
+    await menu.click();
+    await expect(page.getByRole("navigation", { name: "Navigation principale" })).toBeInViewport();
+    expect(await list.boundingBox()).toEqual(listPosition);
+    await menu.press("Escape");
+    await expect(menu).toBeFocused();
+  }
+  await list.press("End");
+  await expect(list.getByRole("heading", { name: "Chantier témoin 24" })).toBeInViewport();
+  await expect(next).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
+  await next.click();
+  await expect(list.getByRole("heading", { name: reference.name })).toBeInViewport();
+  expect(await list.evaluate(element => element.scrollTop)).toBe(0);
+});
+
 test("crée un chantier depuis la bibliothèque et distingue zéro d’une donnée absente", async ({ page }) => {
   await page.route("**/api/references?page=1", route => route.fulfill({ json: { references: [reference], next: null } }));
   await page.route("**/api/references/catalog", route => route.fulfill({ json: { electricity: "Électricité" } }));
@@ -31,6 +59,7 @@ test("crée un chantier depuis la bibliothèque et distingue zéro d’une donn�
   const navigation = page.getByRole("navigation", { name: "Navigation principale" });
   await expect(navigation.getByRole("link", { name: "Références" })).toHaveAttribute("aria-current", "page");
   await expect(navigation.getByRole("link", { name: "Projets" })).not.toHaveAttribute("aria-current");
+  if (await menu.isVisible()) await menu.press("Escape");
   await expect(page.getByRole("heading", { name: "Atelier de Lyon" })).toBeVisible();
   await page.screenshot({ fullPage: true, path: test.info().outputPath("references.png") });
   await page.getByRole("link", { name: "Nouveau chantier" }).click();

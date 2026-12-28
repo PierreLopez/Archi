@@ -6,10 +6,12 @@ import { announceSessionChange } from "./session";
 function AuthPanel({ title, children }: { title: string; children: ReactNode }) {
   return <main className="auth-page">
     <header className="brand">Archi</header>
-    <section className="auth-panel">
-      <h1>{title}</h1>
-      {children}
-    </section>
+    <div className="workspace-scroll">
+      <section className="auth-panel">
+        <h1>{title}</h1>
+        {children}
+      </section>
+    </div>
   </main>;
 }
 

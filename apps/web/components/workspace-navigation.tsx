@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ConfirmNavigation } from "./navigation-guard";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const sections = {
   projects: { path: "/projets", label: "Projets", icon: "folder-icon" },
@@ -19,8 +19,22 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut, co
 }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
 
-  return <aside className="sidebar" onKeyDown={event => {
+  useEffect(() => {
+    if (!expanded) return;
+    function dismissOutside(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Element && !sidebar.current?.contains(target) && !target.closest("dialog[open]")) setExpanded(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [expanded]);
+
+  return <aside ref={sidebar} className="sidebar" onBlur={event => {
+    const next = event.relatedTarget;
+    if (expanded && next instanceof Element && !event.currentTarget.contains(next) && !next.closest("dialog[open]")) setExpanded(false);
+  }} onKeyDown={event => {
     if (event.key !== "Escape" || !expanded || !toggle.current?.getClientRects().length) return;
     event.preventDefault();
     setExpanded(false);

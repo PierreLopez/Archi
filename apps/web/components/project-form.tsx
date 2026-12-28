@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAutosave } from "./autosave";
+import { WorkspaceScroll } from "./workspace-scroll";
 import type { WorkCriteria } from "./work-criteria";
 import type { ProjectStatus } from "./project-status";
 
@@ -125,30 +126,44 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   const types = values.property_type && !propertyTypes.includes(values.property_type)
     ? [...propertyTypes, values.property_type] : propertyTypes;
 
-  return <form className="project-form" method="post" ref={form} onSubmit={submit}>
-    <fieldset disabled={!project && saving}>
-      <label>Nom du projet<input name="name" value={values.name} onChange={(e) => change("name", e.target.value)}
-        maxLength={200} required /></label>
-      <label>Adresse<input name="address" value={values.address} onChange={(e) => change("address", e.target.value)}
-        maxLength={500} required /></label>
-      <fieldset className="property-options">
-        <legend>Type de bien</legend>
-        <div>
-          {types.map((type) => <label key={type}>
-            <input type="radio" name="property_type" value={type} checked={values.property_type === type}
-              onChange={() => change("property_type", type)} required />
-            <span className={`choice-symbol ${type === "Maison" ? "choice-house" : "choice-building"}`} aria-hidden="true" />
-            <span>{type}</span>
-          </label>)}
-        </div>
+  return <form className="project-form workspace-stack" method="post" ref={form} onSubmit={submit}>
+    <WorkspaceScroll label="Informations du projet">
+      {project ? <h2>Informations du projet</h2> : <h1>Nouveau projet</h1>}
+      <p className="flow-caption">Étape 1 sur 4{!project && " · Informations du projet"}</p>
+      <fieldset disabled={!project && saving}>
+        <label>Nom du projet<input name="name" value={values.name} onChange={(e) => change("name", e.target.value)}
+          maxLength={200} required /></label>
+        <label>Adresse<input name="address" value={values.address} onChange={(e) => change("address", e.target.value)}
+          maxLength={500} required /></label>
+        <fieldset className="property-options">
+          <legend>Type de bien</legend>
+          <div>
+            {types.map((type) => <label key={type}>
+              <input type="radio" name="property_type" value={type} checked={values.property_type === type}
+                onChange={() => change("property_type", type)} required />
+              <span className={`choice-symbol ${type === "Maison" ? "choice-house" : "choice-building"}`} aria-hidden="true" />
+              <span>{type}</span>
+            </label>)}
+          </div>
+        </fieldset>
+        <label className="surface-field">Surface <span className="visually-hidden">(m²)</span>
+          <span className="input-unit">
+            <input name="area_m2" type="number" step="0.01" min="0.01" max="99999999.99"
+              value={values.area_m2} onChange={(e) => change("area_m2", e.target.value)} required />
+            <span aria-hidden="true">m²</span>
+          </span>
+        </label>
       </fieldset>
-      <label className="surface-field">Surface <span className="visually-hidden">(m²)</span>
-        <span className="input-unit">
-          <input name="area_m2" type="number" step="0.01" min="0.01" max="99999999.99"
-            value={values.area_m2} onChange={(e) => change("area_m2", e.target.value)} required />
-          <span aria-hidden="true">m²</span>
-        </span>
-      </label>
+    </WorkspaceScroll>
+    <footer className="workspace-footer">
+      {status === "pending" && <p role="status">Enregistrement en attente…</p>}
+      {status === "saving" && <p role="status">{project ? "Enregistrement…" : "Création…"}</p>}
+      {status === "saved" && <p role="status">Projet enregistré.</p>}
+      {status === "expired" && <p role="alert">Votre session a expiré. Les informations affichées ne sont pas enregistrées. <a href={login}>Se reconnecter</a></p>}
+      {status === "invalid" && <p role="alert">Renseignez les quatre champs, avec une surface supérieure à zéro.</p>}
+      {status === "error" && <p role="alert">{project
+        ? "Enregistrement impossible. Les modifications restent dans le formulaire. Sélectionnez Enregistrer pour réessayer."
+        : "Création impossible. Sélectionnez Suivant pour réessayer."}</p>}
       <div className="flow-actions">
         <button className={project?.estimate ? "secondary" : undefined} disabled={saving}>
           {project ? "Enregistrer" : "Suivant"}{!project && <span aria-hidden="true"> →</span>}
@@ -158,17 +173,6 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
           Suivant <span aria-hidden="true">→</span>
         </button>}
       </div>
-    </fieldset>
-    {status === "pending" && <p role="status">Enregistrement en attente…</p>}
-    {status === "saving" && <p role="status">{project ? "Enregistrement…" : "Création…"}</p>}
-    {status === "saved" && <p role="status">Projet enregistré.</p>}
-    {status === "expired" && <>
-      <p role="alert">Votre session a expiré. Les informations affichées ne sont pas enregistrées.</p>
-      <a href={login}>Se reconnecter</a>
-    </>}
-    {status === "invalid" && <p role="alert">Renseignez les quatre champs, avec une surface supérieure à zéro.</p>}
-    {status === "error" && <p role="alert">{project
-      ? "Enregistrement impossible. Les modifications restent dans le formulaire. Sélectionnez Enregistrer pour réessayer."
-      : "Création impossible. Sélectionnez Suivant pour réessayer."}</p>}
+    </footer>
   </form>;
 }

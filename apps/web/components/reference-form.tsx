@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { conditions, finishLevels, workTypes } from "./work-criteria";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 type Costs = { retained_ht: string; quotes_ht: string; final_ht: string };
 const blankCosts = { retained_ht: "", quotes_ht: "", final_ht: "" };
@@ -75,14 +76,14 @@ export function ReferenceForm({ login, onDirtyChange }: { login: string; onDirty
     }
   }
 
-  return <>
-    <h1>Nouveau chantier de référence</h1>
-    {!catalog && !catalogError && <p role="status">Chargement…</p>}
-    <form className="reference-form" method="post" onSubmit={submit} onChange={() => setDirty(true)}
-      onInvalid={event => {
-        const details = (event.target as HTMLElement).closest("details");
-        if (details) details.open = true;
-      }}>
+  return <form className="reference-form workspace-stack" method="post" onSubmit={submit} onChange={() => setDirty(true)}
+    onInvalid={event => {
+      const details = (event.target as HTMLElement).closest("details");
+      if (details) details.open = true;
+    }}>
+    <WorkspaceScroll label="Informations du chantier">
+      <h1>Nouveau chantier de référence</h1>
+      {!catalog && !catalogError && <p role="status">Chargement…</p>}
       <fieldset className="reference-fieldset" disabled={busy || (!catalog && !catalogError)}>
         <label>Nom du chantier<input required name="name" maxLength={160} /></label>
         <div className="reference-fields">
@@ -141,12 +142,14 @@ export function ReferenceForm({ login, onDirtyChange }: { login: string; onDirty
             }}>Ajouter le lot</button>
           </div>}
         </details>
-        {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
-          : error && <p role="alert">{error === "invalid" ? "Vérifiez les données saisies." : "Enregistrement impossible. Votre saisie reste disponible."}</p>}
-        <div className="flow-actions">
-          <button type="submit">{busy ? "Enregistrement…" : "Enregistrer la référence"}</button>
-        </div>
       </fieldset>
-    </form>
-  </>;
+    </WorkspaceScroll>
+    <footer className="workspace-footer">
+      {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
+        : error && <p role="alert">{error === "invalid" ? "Vérifiez les données saisies." : "Enregistrement impossible. Votre saisie reste disponible."}</p>}
+      <div className="flow-actions">
+        <button type="submit" disabled={busy || (!catalog && !catalogError)}>{busy ? "Enregistrement…" : "Enregistrer la référence"}</button>
+      </div>
+    </footer>
+  </form>;
 }

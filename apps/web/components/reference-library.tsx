@@ -6,6 +6,7 @@ import { formatEstimateAmount } from "./estimate-amount";
 import { ReferenceCard, ReferenceDetail, type Reference } from "./reference-detail";
 import { ReferenceForm } from "./reference-form";
 import { useWorkspaceSnapshots } from "./workspace-snapshots";
+import { WorkspaceScroll } from "./workspace-scroll";
 import type { ConfirmNavigation } from "./navigation-guard";
 
 export type ReferenceView = { view: "list" | "create" | "import" } | { view: "detail"; id: string };
@@ -65,23 +66,29 @@ function ReferenceList({ login }: { login: string }) {
   }
 
   return <>
-    <h1>Chantiers de référence</h1>
-    <div className="reference-actions">
-      <Link className="action" href="/references/nouveau">Nouveau chantier</Link>
-      <Link className="reference-secondary" href="/references/importer">Importer un fichier</Link>
+    <div className="workspace-chrome">
+      <h1>Chantiers de référence</h1>
+      <div className="reference-actions">
+        <Link className="action" href="/references/nouveau">Nouveau chantier</Link>
+        <Link className="reference-secondary" href="/references/importer">Importer un fichier</Link>
+      </div>
     </div>
-    {!results && !error && <p role="status">Chargement…</p>}
-    {error && <>
-      <p role="alert">Impossible de charger les références.</p>
-      <button type="button" className="secondary" onClick={() => { setError(false); setRetry(retry + 1); }}>Réessayer</button>
-    </>}
-    {results && (results.references.length > 0 ?
-      <ul className="reference-cards">{results.references.map(reference => <ReferenceCard key={reference.id} reference={reference} />)}</ul>
-      : <p>Aucun chantier de référence.</p>)}
-    {results && (page > 1 || results.next) && <nav className="reference-actions" aria-label="Pagination des références">
-      {page > 1 && <button className="secondary" onClick={() => go(page - 1)}>Page précédente</button>}
-      {results.next && <button className="secondary" onClick={() => go(page + 1)}>Page suivante</button>}
-    </nav>}
+    <WorkspaceScroll label="Liste des chantiers" key={page}>
+      {!results && !error && <p role="status">Chargement…</p>}
+      {error && <>
+        <p role="alert">Impossible de charger les références.</p>
+        <button type="button" className="secondary" onClick={() => { setError(false); setRetry(retry + 1); }}>Réessayer</button>
+      </>}
+      {results && (results.references.length > 0 ?
+        <ul className="reference-cards">{results.references.map(reference => <ReferenceCard key={reference.id} reference={reference} />)}</ul>
+        : <p>Aucun chantier de référence.</p>)}
+    </WorkspaceScroll>
+    {results && (page > 1 || results.next) && <div className="workspace-footer">
+      <nav className="reference-actions" aria-label="Pagination des références">
+        {page > 1 && <button className="secondary" onClick={() => go(page - 1)}>Page précédente</button>}
+        {results.next && <button className="secondary" onClick={() => go(page + 1)}>Page suivante</button>}
+      </nav>
+    </div>}
   </>;
 }
 
@@ -216,48 +223,56 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
     {[...lines].map(([line, issues]) => <li key={line}><strong>Ligne {line}</strong> · {issues.join(" · ")}</li>)}
   </ul>;
 
-  return <>
-    <h1>Importer des chantiers</h1>
-    <p><a href="/api/references/template" download>Télécharger le modèle CSV</a></p>
-    <form className="reference-import" method="post" onSubmit={submit}>
-      <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
-        <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
-          aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
-            setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined);
-          }} />
-        <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
-      </label>
-      {file && <span className="reference-file-name">{file.name}</span>}
-      {!preview && !summary && <button type="submit" disabled={!file || busy}>{operation === "preview" ? "Analyse en cours…" : "Analyser le fichier"}</button>}
-    </form>
-    {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
-      : error && <p role="alert">{error}</p>}
-    {preview && <section className="reference-import-summary" aria-labelledby="import-preview-title">
-      <h2 id="import-preview-title" tabIndex={-1} ref={previewHeading}>Aperçu avant import</h2>
-      <p>{ready} {ready === 1 ? "référence à importer" : "références à importer"}
-        {duplicates > 0 && ` · ${duplicates} ${duplicates === 1 ? "doublon" : "doublons"}`}
-        {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
-      </p>
-      {preview.rows.length > 0 && <ul className="import-preview-list">
-        {preview.rows.map(row => <ReferencePreviewCard key={row.line} row={row} lotNames={preview.lot_names} busy={busy}
-          checked={selected.includes(row.line)} onToggle={() => setSelected(current => current.includes(row.line)
-            ? current.filter(line => line !== row.line) : [...current, row.line])} />)}
-      </ul>}
-      {issueList}
-      {preview.rows.length > duplicates && <button type="button" disabled={busy || ready === 0} onClick={() => { void send("import"); }}>
-        {operation === "import" ? "Import en cours…" : `Importer ${ready} ${ready === 1 ? "référence" : "références"}`}
-      </button>}
-    </section>}
-    {summary && <div className="reference-import-summary">
-      <p role="status" tabIndex={-1} ref={importResult}>
-        {summary.created} {summary.created === 1 ? "référence importée" : "références importées"}
-        {summary.duplicates > 0 && ` · ${summary.duplicates} ${summary.duplicates === 1 ? "doublon ignoré" : "doublons ignorés"}`}
-        {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
-      </p>
-      {issueList}
-      <Link href="/references">Voir les références</Link>
-    </div>}
-  </>;
+  return <div className="workspace-stack">
+    <div className="workspace-chrome">
+      <h1>Importer des chantiers</h1>
+      <p><a href="/api/references/template" download>Télécharger le modèle CSV</a></p>
+      <form className="reference-import" method="post" onSubmit={submit}>
+        <label className="reference-file-picker">Fichier CSV ou Excel (.xlsx)
+          <input className="visually-hidden" type="file" accept=".csv,.xlsx" required disabled={busy}
+            aria-label="Fichier CSV ou Excel (.xlsx)" onChange={event => {
+              setFile(event.target.files?.[0]); setPreview(undefined); setSelected([]); setSummary(undefined); setError(undefined);
+            }} />
+          <span className="reference-secondary" aria-hidden="true">Choisir un fichier</span>
+        </label>
+        {file && <span className="reference-file-name">{file.name}</span>}
+        {!preview && !summary && <button type="submit" disabled={!file || busy}>{operation === "preview" ? "Analyse en cours…" : "Analyser le fichier"}</button>}
+      </form>
+      {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
+        : error && <p role="alert">{error}</p>}
+    </div>
+    {(preview || summary) && <WorkspaceScroll label="Résultats de l’import">
+      {preview && <section className="reference-import-summary" aria-labelledby="import-preview-title">
+        <h2 id="import-preview-title" tabIndex={-1} ref={previewHeading}>Aperçu avant import</h2>
+        <p>{ready} {ready === 1 ? "référence à importer" : "références à importer"}
+          {duplicates > 0 && ` · ${duplicates} ${duplicates === 1 ? "doublon" : "doublons"}`}
+          {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
+        </p>
+        {preview.rows.length > 0 && <ul className="import-preview-list">
+          {preview.rows.map(row => <ReferencePreviewCard key={row.line} row={row} lotNames={preview.lot_names} busy={busy}
+            checked={selected.includes(row.line)} onToggle={() => setSelected(current => current.includes(row.line)
+              ? current.filter(line => line !== row.line) : [...current, row.line])} />)}
+        </ul>}
+        {issueList}
+      </section>}
+      {summary && <div className="reference-import-summary">
+        <p role="status" tabIndex={-1} ref={importResult}>
+          {summary.created} {summary.created === 1 ? "référence importée" : "références importées"}
+          {summary.duplicates > 0 && ` · ${summary.duplicates} ${summary.duplicates === 1 ? "doublon ignoré" : "doublons ignorés"}`}
+          {lines.size > 0 && ` · ${lines.size} ${lines.size === 1 ? "ligne à corriger" : "lignes à corriger"}`}
+        </p>
+        {issueList}
+        <Link href="/references">Voir les références</Link>
+      </div>}
+    </WorkspaceScroll>}
+    {preview && preview.rows.length > duplicates && <footer className="workspace-footer">
+      <div className="flow-actions">
+        <button type="button" disabled={busy || ready === 0} onClick={() => { void send("import"); }}>
+          {operation === "import" ? "Import en cours…" : `Importer ${ready} ${ready === 1 ? "référence" : "références"}`}
+        </button>
+      </div>
+    </footer>}
+  </div>;
 }
 
 export function ReferenceLibrary({ view, login, onDirtyChange, confirmNavigation }: {
@@ -265,9 +280,11 @@ export function ReferenceLibrary({ view, login, onDirtyChange, confirmNavigation
 }) {
   if (view.view === "list") return <ReferenceList login={login} />;
   return <>
-    <Link className="reference-back" href="/references" onNavigate={confirmNavigation}>← Toutes les références</Link>
+    <div className="workspace-chrome">
+      <Link className="reference-back" href="/references" onNavigate={confirmNavigation}>← Toutes les références</Link>
+    </div>
     {view.view === "create" && <ReferenceForm login={login} onDirtyChange={onDirtyChange} />}
     {view.view === "import" && <ReferenceImport login={login} onDirtyChange={onDirtyChange} />}
-    {view.view === "detail" && <ReferenceDetail id={view.id} login={login} />}
+    {view.view === "detail" && <WorkspaceScroll label="Fiche du chantier"><ReferenceDetail id={view.id} login={login} /></WorkspaceScroll>}
   </>;
 }

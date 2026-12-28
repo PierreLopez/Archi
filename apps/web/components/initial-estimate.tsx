@@ -8,6 +8,7 @@ import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSetti
 
 import { ReferenceDialog } from "./reference-detail";
 import { CorrectionForm, CorrectionHistory, type Correction, type Version } from "./estimate-corrections";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 type Comparable = {
   id: string; name: string; date: string | null;
@@ -182,6 +183,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   const correctionTitle = useRef<HTMLHeadingElement>(null);
   const restoreCorrectionFocus = useRef(false);
   const [feesOpen, setFeesOpen] = useState(false);
+  const feeAdjustmentTitle = useRef<HTMLHeadingElement>(null);
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [workDirty, setWorkDirty] = useState(false);
   const [changedSinceRequest, setChangedSinceRequest] = useState(false);
@@ -203,6 +205,10 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       restoreCorrectionFocus.current = false;
     }
   }, [correcting]);
+
+  useLayoutEffect(() => {
+    if (feesOpen) feeAdjustmentTitle.current?.focus();
+  }, [feesOpen]);
 
   const promoteTariff = useCallback(async (id: string, price: string) => {
     try {
@@ -292,7 +298,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   const genericError = error && !["criteria_missing", "tariff_missing", "session", "fee_budget_changed", "draft_changed"].includes(error);
   const retryCorrection = genericError && lastOptions.current.correction;
 
-  return <section className="estimate-panel" aria-labelledby="estimate-title">
+  const content = <>
     <div className="estimate-heading">
       <h2 id="estimate-title">Estimation du projet</h2>
       {canEditWork && !correcting && error !== "criteria_missing" &&
@@ -336,7 +342,8 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
           </dl>
         </div>
       </div>
-      {(result.version || (fees && !fees.decision_required)) && <div className="fee-form-actions estimate-actions">
+      {(result.version || (fees && !fees.decision_required)) && <div className="fee-form-actions estimate-actions"
+        data-pinned={(!correcting && !feesOpen) || undefined}>
         {result.version && <>
           <button ref={correctionButton} className="secondary" type="button" aria-expanded={correcting}
             aria-controls={correcting ? "budget-correction" : undefined} disabled={busy || feeDirty || workDirty || correcting}
@@ -369,7 +376,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       </section>}
       {fees && !fees.decision_required && <section id="fee-adjustment" className="estimate-sources fee-details" hidden={!feesOpen}
         aria-labelledby="fee-adjustment-title">
-        <h3 id="fee-adjustment-title">Réglage des honoraires</h3>
+        <h3 id="fee-adjustment-title" tabIndex={-1} ref={feeAdjustmentTitle}>Réglage des honoraires</h3>
         {fees.amount_ttc != null && fees.vat != null && <dl className="fee-breakdown">
           <div><dt>TVA</dt><dd>{amount(fees.vat)}</dd></div>
           <div><dt>Honoraires TTC</dt><dd>{amount(fees.amount_ttc)}</dd></div>
@@ -475,5 +482,9 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       <button type="submit" disabled={busy || feeDirty || correctionDirty}>Actualiser l’estimation</button>
       </form>
     </details>}
+  </>;
+
+  return <section className="estimate-panel workspace-stack" aria-labelledby="estimate-title">
+    <WorkspaceScroll label="Résultat de l’estimation">{content}</WorkspaceScroll>
   </section>;
 }

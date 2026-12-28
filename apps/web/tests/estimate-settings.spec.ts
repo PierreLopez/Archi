@@ -25,6 +25,29 @@ const current = {
   rule_version: { source: "default", revision: 1 },
 };
 
+test("les catégories et l’enregistrement restent visibles pendant la lecture des règles", async ({ page }) => {
+  const longRules = { ...rules, lot_fallback: Array.from({ length: 30 }, (_, index) => ({
+    ...rules.lot_fallback[0], key: `lot-${index + 1}`, name: `Lot témoin ${index + 1}`,
+  })) };
+  await page.route("**/api/settings/rules", route => route.fulfill({ json: { rules: longRules, revision: 1, changed_at: date } }));
+  await page.goto("/parametres");
+  const tabs = page.getByRole("navigation", { name: "Catégories de règles" });
+  await tabs.getByRole("button", { name: "Lots", exact: true }).click();
+  const region = page.getByRole("region", { name: "Règles de la catégorie" });
+  const save = page.getByRole("button", { name: "Enregistrer les règles" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await region.press("End");
+  await expect(region.getByLabel("Lot témoin 30 (%)")).toBeInViewport();
+  expect(await region.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(tabs).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
+  await page.screenshot({ path: test.info().outputPath("parametres-lots-en-bas.png") });
+  await tabs.getByRole("button", { name: "Prix au m²", exact: true }).click();
+  await expect(region.getByLabel("Prix Standard · Moyen")).toBeInViewport();
+  expect(await region.evaluate(element => element.scrollTop)).toBe(0);
+});
+
 test("modifie les catégories et consulte la version précédente", async ({ page }) => {
   let payload: typeof rules | undefined;
   await page.route("**/api/settings/rules", async route => {

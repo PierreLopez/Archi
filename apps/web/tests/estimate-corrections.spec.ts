@@ -123,8 +123,15 @@ test("les actions précèdent les sept lots et l’annulation rend le focus sans
   const amountSize = await banner.getByText("0,00 €", { exact: true }).evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   const unitSize = await banner.getByText(/€\/m² HT/).evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   expect(amountSize).toBeGreaterThan(unitSize);
+  await page.screenshot({ path: test.info().outputPath("actions-estimation.png") });
+  const scroll = page.getByRole("region", { name: "Résultat de l’estimation" });
+  await scroll.evaluate(region => { region.scrollTop = region.scrollHeight; });
+  await expect.poll(() => scroll.evaluate(region => region.scrollTop)).toBeGreaterThan(0);
+  for (const action of [edit, detail, fees]) await expect(action).toBeInViewport({ ratio: 1 });
   await fees.press("Enter");
-  await expect(page.getByRole("region", { name: "Réglage des honoraires" })).toBeVisible();
+  const feeTitle = page.getByRole("heading", { name: "Réglage des honoraires" });
+  await expect(feeTitle).toBeFocused();
+  await expect(feeTitle).toBeInViewport({ ratio: 1 });
   await fees.press("Enter");
   await edit.press("Enter");
   const title = page.getByRole("heading", { name: "Ajuster le budget" });
@@ -139,5 +146,4 @@ test("les actions précèdent les sept lots et l’annulation rend le focus sans
   await expect(title).toBeHidden();
   await expect(page.getByText(/Version du/)).toBeVisible();
   expect(requests).toBe(1);
-  await page.screenshot({ path: test.info().outputPath("actions-estimation.png"), fullPage: true });
 });
