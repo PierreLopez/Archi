@@ -66,6 +66,7 @@ export function ProjectList({ projects, login }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const createLink = useRef<HTMLAnchorElement>(null);
   const statusFocus = useRef<HTMLSelectElement>(null);
   const focusAfterDeletion = useRef(false);
@@ -87,6 +88,7 @@ export function ProjectList({ projects, login }: {
   function changeSearch(value: string) {
     setSearch(value);
     rememberProjectSearch(value);
+    list.current?.scrollTo({ top: 0 });
   }
 
   async function changeStatus(project: ProjectSummary, status: ProjectStatus, select: HTMLSelectElement) {
@@ -158,7 +160,7 @@ export function ProjectList({ projects, login }: {
       </div>
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </div>
-    <WorkspaceScroll label="Liste des projets">
+    <WorkspaceScroll label="Liste des projets" ref={list}>
       {projects.length === 0 ? <p>Aucun projet enregistré.</p> : visible.length === 0 ? <>
         <p role="status">Aucun projet trouvé.</p>
         <button type="button" className="secondary" onClick={() => { changeSearch(""); searchInput.current?.focus(); }}>

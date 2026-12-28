@@ -24,13 +24,17 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut, co
   useEffect(() => {
     if (!expanded) return;
     function dismissOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !sidebar.current?.contains(event.target)) setExpanded(false);
+      const target = event.target;
+      if (target instanceof Element && !sidebar.current?.contains(target) && !target.closest("dialog[open]")) setExpanded(false);
     }
     document.addEventListener("pointerdown", dismissOutside);
     return () => document.removeEventListener("pointerdown", dismissOutside);
   }, [expanded]);
 
-  return <aside ref={sidebar} className="sidebar" onKeyDown={event => {
+  return <aside ref={sidebar} className="sidebar" onBlur={event => {
+    const next = event.relatedTarget;
+    if (expanded && next instanceof Element && !event.currentTarget.contains(next) && !next.closest("dialog[open]")) setExpanded(false);
+  }} onKeyDown={event => {
     if (event.key !== "Escape" || !expanded || !toggle.current?.getClientRects().length) return;
     event.preventDefault();
     setExpanded(false);

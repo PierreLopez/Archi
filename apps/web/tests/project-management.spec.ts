@@ -33,6 +33,11 @@ test("une longue liste défile sans déplacer la recherche ni la navigation", as
   await expect(page.getByRole("link", { name: "Créer un projet" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
   await page.screenshot({ path: test.info().outputPath("projets-liste-en-bas.png") });
+
+  await toolbar.fill("Projet témoin 1");
+  await expect(list.getByRole("listitem")).toHaveCount(11);
+  await expect(list.getByRole("link", { name: "Projet témoin 1", exact: true })).toBeInViewport();
+  expect(await list.evaluate(element => element.scrollTop)).toBe(0);
 });
 
 test("lire les montants, rechercher et retrouver le filtre au retour", async ({ page }) => {
