@@ -1,8 +1,5 @@
-import { notFound } from "next/navigation";
-import { Workspace } from "../../../../components/workspace";
+import { ProjectPanel } from "../../../../components/project-detail";
 
-export default async function ProjectInformationPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) notFound();
-  return <Workspace projectId={id} projectView="information" />;
+export default function ProjectInformationPage() {
+  return <ProjectPanel view="information" />;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useAutosave } from "./autosave";
 
@@ -35,8 +36,9 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   initial: Partial<WorkCriteria>;
   login: string;
   onDirtyChange: (dirty: boolean) => void;
-  onSaved: (complete: boolean) => void;
+  onSaved: (criteria: Partial<WorkCriteria>) => void;
 }) {
+  const router = useRouter();
   const [values, setValues] = useState(initial);
   const [status, setStatus] = useState<SaveState>("idle");
   const latest = useRef(initial);
@@ -73,7 +75,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
       if (!result.ok) throw new Error();
       const remaining = pending.current.size > 0;
       onDirtyChange(remaining);
-      if (!remaining) onSaved(fields.every(({ key }) => Boolean(latest.current[key])));
+      if (!remaining) onSaved(latest.current);
       setStatus(remaining ? "pending" : "saved");
     } catch {
       for (const key of changes) pending.current.add(key);
@@ -111,7 +113,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
     </>}
     <div className="flow-actions">
       <button type="button" disabled={!fields.every(({ key }) => values[key]) || !["idle", "saved"].includes(status)}
-        onClick={() => window.location.assign(`/projets/${projectId}/estimation`)}>
+        onClick={() => router.push(`/projets/${projectId}/estimation`)}>
         Voir l’estimation <span aria-hidden="true">→</span>
       </button>
     </div>

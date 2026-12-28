@@ -28,6 +28,10 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   await page.route("**/api/projects", route => route.fulfill({ json: [] }));
   await page.route("**/api/references?page=1", route => route.fulfill({ json: { references: [], next: null } }));
   await page.route("**/api/settings/rules", route => route.fulfill({ status: 503 }));
+  const documentRequests: string[] = [];
+  page.on("request", request => {
+    if (request.resourceType() === "document") documentRequests.push(new URL(request.url()).pathname);
+  });
   await page.goto("/projets");
   const nav = navigation(page);
   const toggle = menu(page);
@@ -63,6 +67,7 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   await expect(nav.locator("[aria-current]")).toHaveText("Paramètres");
   await nav.getByRole("link", { name: "Projets", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
+  expect(documentRequests).toEqual(["/projets"]);
 });
 
 test("recharger une URL de projet et retrouver la liste avec le filtre", async ({ page }) => {
@@ -80,6 +85,7 @@ test("recharger une URL de projet et retrouver la liste avec le filtre", async (
   const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
   await expect(tabs.locator("[aria-current]")).toHaveText("Aperçu");
   await tabs.getByRole("link", { name: "Historique" }).click();
+  await expect(page).toHaveURL(`${path}/historique`);
   await page.reload();
   await expect(tabs.locator("[aria-current]")).toHaveText("Historique");
   await expect(page.getByRole("heading", { name: project.name, exact: true })).toBeVisible();
@@ -87,4 +93,39 @@ test("recharger une URL de projet et retrouver la liste avec le filtre", async (
   await expect(navigation(page).getByRole("link", { name: "Projets", exact: true })).toHaveAttribute("aria-current", "location");
   await page.getByRole("link", { name: "Retour aux projets" }).click();
   await expect(search).toHaveValue("verriere");
+});
+
+test("annuler une navigation interne et un retour conserve les modifications", async ({ page }) => {
+  const endpoint = `**/api/projects/${project.id}`;
+  await page.route(`${endpoint}/overview`, route => route.fulfill({ json: project }));
+  await page.route(`${endpoint}/work-criteria`, route => route.fulfill({ status: 503 }));
+  await page.goto(path);
+  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
+  await page.getByRole("link", { name: "Reprendre la saisie" }).click();
+  await expect(page).toHaveURL(`${path}/travaux`);
+  const criterion = page.getByRole("radio", { name: "Rafraîchissement" });
+  await criterion.check();
+
+  const dismissWarning = () => page.waitForEvent("dialog").then(async dialog => {
+    expect(dialog.message()).toContain("Des modifications ne sont pas enregistrées");
+    await dialog.dismiss();
+  });
+  await Promise.all([dismissWarning(), tabs.getByRole("link", { name: "Aperçu" }).click()]);
+  await expect(criterion).toBeChecked();
+  await expect(page).toHaveURL(`${path}/travaux`);
+
+  await Promise.all([dismissWarning(), page.evaluate(() => history.back())]);
+  await expect(page).toHaveURL(`${path}/travaux`);
+  await expect(criterion).toBeChecked();
+
+  const acceptWarning = page.waitForEvent("dialog").then(dialog => dialog.accept());
+  await Promise.all([acceptWarning, page.evaluate(() => history.back())]);
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
+  await page.getByRole("link", { name: "Reprendre la saisie" }).click();
+  await expect(page).toHaveURL(`${path}/travaux`);
+  await expect(criterion).toBeVisible();
+  await expect(criterion).not.toBeChecked();
+  await tabs.getByRole("link", { name: "Aperçu" }).click();
+  await expect(page).toHaveURL(path);
 });

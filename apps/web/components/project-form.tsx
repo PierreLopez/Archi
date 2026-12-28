@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { useAutosave } from "./autosave";
 import type { WorkCriteria } from "./work-criteria";
@@ -23,6 +24,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   onSaved: (project: Project) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const router = useRouter();
   const initial = project ? {
     name: project.name, address: project.address, property_type: project.property_type, area_m2: String(project.area_m2),
   } : empty;
@@ -144,7 +146,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
           {project ? "Enregistrer" : "Suivant"}{!project && <span aria-hidden="true"> →</span>}
         </button>
         {project?.estimate && <button type="button" disabled={latest.current !== persisted.current}
-          onClick={() => window.location.assign(`/projets/${project.id}/travaux`)}>
+          onClick={() => router.push(`/projets/${project.id}/travaux`)}>
           Suivant <span aria-hidden="true">→</span>
         </button>}
       </div>

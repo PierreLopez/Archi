@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
 
 import { ProjectForm } from "./project-form";
@@ -12,63 +12,102 @@ import { EstimateSettings } from "./estimate-settings";
 import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
 import { WorkspaceNavigation } from "./workspace-navigation";
-type Loaded = { projects: ProjectSummary[] } | { project: ProjectRecord } | { error: string; retryable: boolean };
+import { useNavigationGuard } from "./navigation-guard";
 
-export function Workspace({ projectId, projectView = "overview", create = false, references, settings = false }: {
-  projectId?: string; projectView?: ProjectView; create?: boolean; references?: ReferenceView; settings?: boolean;
+const projectViews: Record<string, ProjectView> = {
+  informations: "information", travaux: "work", lots: "lots", estimation: "estimate", historique: "history",
+};
+
+type LoadError = { endpoint: string; message: string; retryable: boolean };
+
+export function Workspace({ projectId, children, create = false, references, settings = false }: {
+  projectId?: string; children?: ReactNode; create?: boolean; references?: ReferenceView; settings?: boolean;
 }) {
   const router = useRouter();
-  const [request, setRequest] = useState<{ endpoint: string; data: Loaded }>();
+  const pathname = usePathname();
+  const projectView = projectViews[useSelectedLayoutSegment() ?? ""] ?? "overview";
+  const [project, setProject] = useState<ProjectRecord>();
+  const [projects, setProjects] = useState<ProjectSummary[]>();
+  const [overviewReady, setOverviewReady] = useState(false);
+  const [error, setError] = useState<LoadError>();
   const [busy, setBusy] = useState(false);
-  const [unsaved, setUnsaved] = useState(false);
+  const [dirtyPath, setDirtyPath] = useState<string>();
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
-  const endpoint = projectId ? `/api/projects/${projectId}${projectView === "overview" ? "/overview" : ""}` : "/api/projects";
-  const loaded = request?.endpoint === endpoint ? request.data : undefined;
+  const activePath = useRef(pathname);
+  const unsaved = dirtyPath === pathname;
+  useLayoutEffect(() => {
+    activePath.current = pathname;
+    setDirtyPath(current => current === pathname ? current : undefined);
+  }, [pathname]);
+  const setUnsaved = useCallback((dirty: boolean) => {
+    if (activePath.current === pathname) setDirtyPath(dirty ? pathname : undefined);
+  }, [pathname]);
+  const confirmNavigation = useNavigationGuard(unsaved);
+  const overview = Boolean(projectId && projectView === "overview");
   const referencesOpen = Boolean(references);
   const standalone = referencesOpen || settings;
+  const endpoint = standalone || busy ? null : !projectId ? "/api/projects"
+    : overview ? `/api/projects/${projectId}/overview` : project ? null : `/api/projects/${projectId}`;
+  const loadError = error?.endpoint === endpoint ? error : undefined;
   const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${projectPaths[projectView]}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
   useEffect(() => {
+    if (!overview) setOverviewReady(false);
+    if (!endpoint) return;
     const controller = new AbortController();
-    function show(data: Loaded) {
-      if (!controller.signal.aborted) setRequest({ endpoint, data });
-    }
-    async function read() {
+    setError(undefined);
+    async function read(url: string) {
       try {
-        const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
         if (controller.signal.aborted) return;
         if (response.status === 401) {
+          setProject(undefined);
           window.location.replace(login);
           return;
         }
         if (response.status === 404) {
-          show({ error: "Projet introuvable.", retryable: false });
+          setProject(undefined);
+          setError({ endpoint: url, message: "Projet introuvable.", retryable: false });
           return;
         }
         if (!response.ok) throw new Error();
         const data = await response.json();
-        show(projectId ? { project: data } : { projects: data });
+        if (controller.signal.aborted) return;
+        if (projectId) {
+          setProject(data);
+          if (overview) setOverviewReady(true);
+        } else {
+          setProjects(data);
+        }
       } catch {
-        show({
-          error: projectId ? "Impossible de charger le projet." : "Impossible de charger les projets.",
+        if (!controller.signal.aborted) setError({
+          endpoint: url,
+          message: projectId ? "Impossible de charger le projet." : "Impossible de charger les projets.",
           retryable: true,
         });
       }
     }
-    if (!standalone) void read();
+    void read(endpoint);
+    return () => controller.abort();
+  }, [endpoint, login, overview, projectId, revision]);
+
+  useEffect(() => {
     function restore(event: PageTransitionEvent) {
       if (event.persisted) window.location.reload();
     }
-    const stopObserving = observeSessionChanges(() => window.location.reload());
+    const stopObserving = observeSessionChanges(() => {
+      setProject(undefined);
+      setProjects(undefined);
+      window.location.reload();
+    });
     window.addEventListener("pageshow", restore);
     return () => {
-      controller.abort();
       stopObserving();
       window.removeEventListener("pageshow", restore);
     };
-  }, [endpoint, login, projectId, standalone, revision]);
+  }, []);
 
   async function signOut() {
     if (unsaved && !window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) return;
@@ -77,7 +116,8 @@ export function Workspace({ projectId, projectView = "overview", create = false,
       const result = await fetch("/api/auth/sign-out", { method: "POST" });
       if (!result.ok) throw new Error();
       announceSessionChange();
-      setRequest(undefined);
+      setProject(undefined);
+      setProjects(undefined);
       router.replace("/");
     } catch {
       setNotice({ text: "Déconnexion impossible. Réessayez.", error: true });
@@ -85,30 +125,41 @@ export function Workspace({ projectId, projectView = "overview", create = false,
     }
   }
 
+  const loading = !standalone && !loadError && (projectId ? !project || (overview && !overviewReady) : !projects);
+  const feedback = <>
+    {loading && <p role="status">Chargement…</p>}
+    {loadError && <>
+      <p role="alert">{loadError.message}</p>
+      {loadError.retryable && <button className="secondary" onClick={() => retry(revision + 1)}>Réessayer</button>}
+      {projectId && !project && <p><Link href="/projets">← Retour aux projets</Link></p>}
+    </>}
+  </>;
+
   return <div className="workspace">
     <WorkspaceNavigation section={settings ? "settings" : referencesOpen ? "references" : "projects"}
-      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={signOut} />
+      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={signOut}
+      confirmNavigation={confirmNavigation} />
     <main className="work-content">
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} />}
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
       {!standalone && !projectId && !create && <h1>Projets</h1>}
-      {!standalone && !loaded && <p role="status">Chargement…</p>}
-      {loaded && "error" in loaded && <>
-        <p role="alert">{loaded.error}</p>
-        {loaded.retryable && <button className="secondary" onClick={() => { setRequest(undefined); retry(revision + 1); }}>Réessayer</button>}
-        {projectId && <p><Link href="/projets">← Retour aux projets</Link></p>}
-      </>}
-      {loaded && "projects" in loaded && (create
+      {!project && feedback}
+      {projects && (create
         ? <div className="estimate-flow">
             <EstimateSteps active="project" />
             <h1>Nouvelle estimation</h1>
             <p className="flow-caption">Étape 1 sur 4 · Informations du projet</p>
-            <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
+            <ProjectForm login={login} onDirtyChange={setUnsaved}
+              onSaved={saved => router.replace(`/projets/${saved.id}/travaux`)} />
           </div>
-        : <ProjectList initialProjects={loaded.projects} login={login} />)}
-      {loaded && "project" in loaded && <ProjectDetail key={loaded.project.id} project={loaded.project} view={projectView}
-        login={login} saving={unsaved} onDirtyChange={setUnsaved}
-        onSaved={saved => setRequest({ endpoint, data: { project: { ...loaded.project, ...saved } } })} />}
+        : <ProjectList initialProjects={projects} login={login} />)}
+      {project && <ProjectDetail project={project} view={projectView} login={login}
+        saving={unsaved} onDirtyChange={setUnsaved} confirmNavigation={confirmNavigation}
+        onSaved={saved => setProject(current => current ? { ...current, ...saved } : current)}
+        onCriteriaSaved={criteria => setProject(current => current?.estimate
+          ? { ...current, estimate: { ...current.estimate, ...criteria } } : current)}>
+        {loading || loadError ? feedback : children}
+      </ProjectDetail>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>
   </div>;

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import type { ConfirmNavigation } from "./navigation-guard";
 import { useRef, useState } from "react";
 
 const sections = {
@@ -8,11 +10,12 @@ const sections = {
   settings: { path: "/parametres", label: "Paramètres" },
 };
 
-export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut }: {
+export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut, confirmNavigation }: {
   section: keyof typeof sections;
   atRoot: boolean;
   signingOut: boolean;
   onSignOut: () => void;
+  confirmNavigation: ConfirmNavigation;
 }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -30,11 +33,12 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut }: 
     </button>
     <nav id="workspace-navigation" className="workspace-nav" aria-label="Navigation principale"
       data-expanded={expanded || undefined}>
-      {/* Document navigation preserves the browser warning for unsaved changes. */}
-      {Object.entries(sections).map(([key, item]) => <a key={key} href={item.path} className="workspace-link"
+      {Object.entries(sections).map(([key, item]) => <Link key={key} href={item.path} className="workspace-link" onNavigate={event => {
+        if (confirmNavigation(event)) setExpanded(false);
+      }}
         aria-current={key === section ? (atRoot ? "page" : "location") : undefined}>
         {"icon" in item && <span className={item.icon} aria-hidden="true" />}{item.label}
-      </a>)}
+      </Link>)}
     </nav>
     <button type="button" className="secondary workspace-sign-out" disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
   </aside>;
