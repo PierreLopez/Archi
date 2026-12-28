@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { announceSessionChange } from "./session";
 
 function AuthPanel({ title, children }: { title: string; children: ReactNode }) {
@@ -18,6 +18,8 @@ function AuthPanel({ title, children }: { title: string; children: ReactNode }) 
 export function SignInForm({ destination, activated }: { destination: string; activated: boolean }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,14 +48,15 @@ export function SignInForm({ destination, activated }: { destination: string; ac
   }
 
   return <AuthPanel title="Connexion">
-    <p>Accédez à votre espace avec le compte créé sur invitation.</p>
+    <p>Accès sur invitation uniquement.</p>
     {activated && <p role="status">Votre compte est activé. Vous pouvez vous connecter.</p>}
     <form method="post" onSubmit={submit}>
       <label>Adresse e-mail<input name="email" type="email" autoComplete="username" required /></label>
       <label>Mot de passe<input name="password" type="password" autoComplete="current-password" required /></label>
       {notice && <p role="alert">{notice}</p>}
-      <button disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
+      <button disabled={!ready || busy}>{busy ? "Connexion…" : "Se connecter"}</button>
     </form>
+    <p className="auth-help">Mot de passe oublié ou invitation perdue ? Contactez votre administrateur Archi.</p>
   </AuthPanel>;
 }
 

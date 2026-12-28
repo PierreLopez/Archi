@@ -53,10 +53,7 @@ export function WorkspaceNavigation({ section, atRoot, signingOut, onSignOut, co
         aria-current={key === section ? (atRoot ? "page" : "location") : undefined}>
         <span className={item.icon} aria-hidden="true" />{item.label}
       </Link>)}
-      <button type="button" className="secondary workspace-sign-out workspace-sign-out-in-menu"
-        disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
+      <button type="button" className="secondary workspace-sign-out" disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
     </nav>
-    <button type="button" className="secondary workspace-sign-out workspace-sign-out-direct"
-      disabled={signingOut} onClick={onSignOut}>Se déconnecter</button>
   </aside>;
 }

@@ -89,7 +89,7 @@ test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à 
   await expect(active).toHaveText("Historique");
   await expect(steps).toHaveCount(0);
   await expect(title).toBeVisible();
-  const versions = page.getByRole("region", { name: "Versions enregistrées" });
+  const versions = page.getByRole("table", { name: "Versions enregistrées" });
   await expect(versions.getByText("Version courante")).toBeVisible();
   await expect(versions.getByText("Initiale")).toBeVisible();
   expect(projectReads).toBe(0);
@@ -106,7 +106,7 @@ test("reprendre la saisie d’un brouillon sans lancer le calcul depuis l’aper
   await page.goto(path);
   await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
   await expect(page.getByText("Brouillon", { exact: true })).toBeVisible();
-  await expect(page.getByText("Budget travaux HT")).toHaveCount(0);
+  await expect(page.getByText("Budget courant HT")).toHaveCount(0);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("projet-brouillon.png") });
   await page.getByRole("link", { name: "Reprendre la saisie" }).click();
   await expect(page).toHaveURL(`${path}/travaux`);

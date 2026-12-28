@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signOut } from "./helpers/workspace";
 
 const project = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -95,7 +96,7 @@ test("un échec d’enregistrement conserve la saisie et permet de réessayer", 
     warned = dialog.message().includes("modifications ne sont pas enregistrées");
     await dialog.dismiss();
   });
-  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await signOut(page);
   expect(warned).toBe(true);
   await expect(address).toHaveValue("Nouvelle adresse");
   await page.getByRole("button", { name: "Enregistrer" }).click();

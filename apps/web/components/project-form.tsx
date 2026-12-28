@@ -128,7 +128,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
 
   return <form className="project-form workspace-stack" method="post" ref={form} onSubmit={submit}>
     <WorkspaceScroll label="Informations du projet">
-      {project ? <h2>Informations du projet</h2> : <h1>Nouvelle estimation</h1>}
+      {project ? <h2>Informations du projet</h2> : <h1>Nouveau projet</h1>}
       <p className="flow-caption">Étape 1 sur 4{!project && " · Informations du projet"}</p>
       <fieldset disabled={!project && saving}>
         <label>Nom du projet<input name="name" value={values.name} onChange={(e) => change("name", e.target.value)}

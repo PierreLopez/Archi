@@ -50,7 +50,7 @@ function ProjectOverview({ project, workComplete, path }: {
     {result && <>
       <div className="result-banner">
         <dl className="result-main">
-          <dt>Budget travaux HT</dt>
+          <dt>Budget courant HT</dt>
           <dd className="estimate-total">{formatEstimateAmount(result.budget_ht)}</dd>
         </dl>
         <dl className="result-side">

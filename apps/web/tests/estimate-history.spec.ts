@@ -22,6 +22,9 @@ const current = {
 const restored = { ...older, id: "4", target: "restore", created_at: "2026-12-22T12:00:00Z" };
 
 test("nommer une version et retrouver l’écart au budget validé dans l’aperçu", async ({ page }) => {
+  await page.route("**/api/projects", route => route.fulfill({ json: [
+    { ...project, status: "accepted", budget_ht: current.budget_ht, fees_ht: current.fees_ht },
+  ] }));
   let name: string | null = null;
   let approved: string | null = null;
   await page.route(api, route => route.fulfill({ json: project }));
@@ -47,7 +50,7 @@ test("nommer une version et retrouver l’écart au budget validé dans l’aper
   } } }));
 
   await page.goto(`${path}/historique`);
-  const rows = page.getByRole("region", { name: "Versions enregistrées" }).getByRole("row");
+  const rows = page.getByRole("table", { name: "Versions enregistrées" }).getByRole("row");
   await rows.filter({ hasText: "110" }).getByRole("button", { name: "Voir", exact: true }).click();
   await page.getByText("Renommer la version", { exact: true }).click();
   await page.getByLabel("Nom de la version").fill("Budget client validé");
@@ -59,9 +62,13 @@ test("nommer une version et retrouver l’écart au budget validé dans l’aper
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("budget-historique.png") });
   await page.getByRole("link", { name: "Aperçu" }).click();
+  await expect(page.getByText("Budget courant HT").locator("..")).toContainText(/115\s000,00/);
+  await expect(page.getByText("Budget validé HT").locator("..")).toContainText(/110\s000,00/);
   await expect(page.getByText("Écart au budget validé")).toBeVisible();
   await expect(page.getByText(/\+5\s*000,00/)).toBeVisible();
   await page.screenshot({ fullPage: true, path: test.info().outputPath("budget-apercu.png") });
+  await page.getByRole("link", { name: "Retour aux projets" }).click();
+  await expect(page.getByText("Budget courant HT").locator("..")).toContainText(/115\s000,00/);
 });
 
 test("compare les budgets, honoraires et lots puis restaure une ancienne version", async ({ page }) => {
@@ -83,15 +90,24 @@ test("compare les budgets, honoraires et lots puis restaure une ancienne version
   await page.goto(path);
   await page.getByRole("link", { name: "Historique", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
-  const snapshots = page.getByRole("region", { name: "Versions enregistrées" });
+  const snapshots = page.getByRole("table", { name: "Versions enregistrées" });
   await expect(snapshots.getByText("Version courante")).toBeVisible();
   await expect(snapshots.getByRole("button", { name: "Voir", exact: true }).first())
     .toHaveCSS("white-space", "nowrap");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("historique.png") });
-  await snapshots.getByRole("checkbox").nth(0).check();
-  await snapshots.getByRole("checkbox").nth(1).check();
-  await page.getByRole("button", { name: "Comparer les versions" }).click();
+  const compareButton = page.getByRole("button", { name: "Comparer les versions" });
+  const selected = page.getByText(/^[0-2]\/2 sélectionnées$/);
+  await expect(compareButton).toBeDisabled();
+  await expect(selected).toHaveText("0/2 sélectionnées");
+  await snapshots.getByRole("checkbox").nth(0).press("Space");
+  await expect(selected).toHaveText("1/2 sélectionnées");
+  await snapshots.getByRole("checkbox").nth(1).press("Space");
+  await expect(selected).toHaveText("2/2 sélectionnées");
+  await compareButton.press("Enter");
   const compare = page.getByRole("region", { name: "Comparaison des versions" });
+  await expect(compare.getByRole("heading")).toBeFocused();
+  await expect(compare.getByText("Écart du budget travaux HT").locator("..")).toContainText(/\+5\s000,00/);
+  await expect(compare.getByText("Écart des honoraires HT").locator("..")).toContainText(/\+650,00/);
   await expect(compare.getByRole("row", { name: /Budget travaux/ })).toContainText(/\+5\s000,00/);
   await expect(compare.getByRole("row", { name: /Honoraires/ })).toContainText(/\+650,00/);
   await expect(compare.getByRole("row", { name: /Électricité/ })).toContainText(/−12\s000,00/);
@@ -114,7 +130,7 @@ test("compare les budgets, honoraires et lots puis restaure une ancienne version
   await expect(page.getByText("Premiers devis")).toBeVisible();
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Restaurer cette version" }).click();
-  await expect(page.getByRole("status")).toHaveText("Estimation restaurée dans une nouvelle version.");
+  await expect(page.getByText("Estimation restaurée dans une nouvelle version.", { exact: true })).toBeVisible();
   await expect(snapshots.getByRole("row", { name: /Restauration/ })).toContainText("Version courante");
   await expect(snapshots.getByRole("row", { name: /Initiale/ })).toBeVisible();
   await expect(snapshots.getByRole("row")).toHaveCount(5);
@@ -147,7 +163,7 @@ test("une enveloppe globale ne génère pas d’écart fictif par lot", async ({
     await page.route(`${api}/versions/${version.id}`, route => route.fulfill({ json: version }));
   }
   await page.goto(`${path}/historique`);
-  const snapshots = page.getByRole("region", { name: "Versions enregistrées" });
+  const snapshots = page.getByRole("table", { name: "Versions enregistrées" });
   await snapshots.getByRole("checkbox").nth(1).check();
   await snapshots.getByRole("checkbox").nth(2).check();
   const compareButton = page.getByRole("button", { name: "Comparer les versions" });
@@ -166,4 +182,27 @@ test("une enveloppe globale ne génère pas d’écart fictif par lot", async ({
   await compareButton.click();
   await expect(electricity.getByRole("cell").nth(1)).toHaveText("—");
   await expect(electricity.getByRole("cell").nth(2)).toHaveText(/−12\s000,00/);
+});
+
+test("l’historique laisse la place au nom et au montant sur 320 px", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "Vérification de la disposition mobile étroite");
+  await page.setViewportSize({ width: 320, height: 740 });
+  const longName = "Rénovation complète de la maison avec révision des devis par l’architecte";
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/versions`, route => route.fulfill({ json: {
+    versions: [{ ...current, name: longName, budget_ht: "1234567.89" }, older],
+    before: null, current: "3", initial: "2", approved: "2",
+  } }));
+  await page.goto(`${path}/historique`);
+  const table = page.getByRole("table", { name: "Versions enregistrées" });
+  const row = table.getByRole("row", { name: /Rénovation complète/ });
+  const identity = row.getByRole("rowheader");
+  const budget = row.getByText(/1\s234\s567,89/);
+  await expect(identity).toContainText(longName);
+  await expect(identity).toContainText("Version courante");
+  await expect(table.getByText("Budget validé", { exact: true })).toBeVisible();
+  expect((await identity.boundingBox())!.width).toBeGreaterThan(220);
+  expect((await budget.boundingBox())!.y).toBeGreaterThanOrEqual((await identity.boundingBox())!.y + (await identity.boundingBox())!.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("historique-320.png") });
 });
