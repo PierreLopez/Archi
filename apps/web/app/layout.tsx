@@ -1,3 +1,4 @@
+import { NavigationGuardBoundary } from "../components/navigation-guard";
 import type { ReactNode } from "react";
 import "./style.css";
 
@@ -7,5 +8,5 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="fr"><body>{children}</body></html>;
+  return <html lang="fr"><body><NavigationGuardBoundary>{children}</NavigationGuardBoundary></body></html>;
 }

@@ -16,10 +16,18 @@ const version = { id: "1", created_at: "2026-12-22T11:00:00Z", budget_ht: estima
 
 test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à son historique", async ({ page }) => {
   let calculations = 0;
+  let projectReads = 0;
+  const documentRequests: string[] = [];
+  page.on("request", request => {
+    if (request.resourceType() === "document") documentRequests.push(new URL(request.url()).pathname);
+  });
   await page.route("**/api/projects", route => route.fulfill({ json: [{
     ...project, ...estimate, updated_at: "2026-12-22T11:00:00Z",
   }] }));
-  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(api, route => {
+    projectReads++;
+    return route.fulfill({ json: project });
+  });
   await page.route(`${api}/overview`, route => {
     expect(route.request().method()).toBe("GET");
     return route.fulfill({ json: { ...project, current_estimate: estimate } });
@@ -72,6 +80,8 @@ test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à 
   const versions = page.getByRole("region", { name: "Versions enregistrées" });
   await expect(versions.getByText("Version courante")).toBeVisible();
   await expect(versions.getByText("Initiale")).toBeVisible();
+  expect(projectReads).toBe(0);
+  expect(documentRequests).toEqual(["/projets"]);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("projet-historique.png") });
   await page.getByRole("link", { name: "Retour aux projets" }).click();
   await expect(search).toHaveValue("verriere");

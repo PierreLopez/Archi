@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { ConfirmNavigation } from "./navigation-guard";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { Fees } from "./architect-fees";
+import type { EstimateResult } from "./initial-estimate";
 
 type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string; vat_rate?: string | null };
 type Lot = {
@@ -10,11 +13,11 @@ type Lot = {
 };
 type Source = "final" | "quotes" | "retained";
 type Reference = { id: string; name: string; date: string | null; source: Source; combined_sources?: Source[] | null };
-type Plan = {
-  version: { id: string }; budget_ht: string; vat_rate?: string; lot_options: Lot[];
+type Plan = EstimateResult & {
+  version: NonNullable<EstimateResult["version"]>; lot_options: Lot[];
   lot_conflict: "references_exceed_budget" | "no_residual_weight" | null;
   lot_catalog?: { key: string; name: string }[];
-  lot_references: Record<string, Reference[]>; fees?: Fees; lots?: Lot[]; lot_plan_initialized?: boolean;
+  lot_references: Record<string, Reference[]>; lots?: Lot[]; lot_plan_initialized?: boolean;
 };
 type Sheet = { request_id: string; base_version_id: string; lots: Lot[]; comment: string };
 type Draft = { base: Lot[]; local: Lot[] };
@@ -175,9 +178,12 @@ function LotRow({ lot, projectVat, references, onUpdate, onRemove }: {
   </details>;
 }
 
-export function WorkLots({ projectId, login, onDirtyChange }: {
+export function WorkLots({ projectId, login, onDirtyChange, showSavedEstimate, confirmNavigation }: {
   projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
+  showSavedEstimate: (result: EstimateResult) => void;
+  confirmNavigation: ConfirmNavigation;
 }) {
+  const router = useRouter();
   const endpoint = `/api/projects/${projectId}/initial-estimate`;
   const resultUrl = `/projets/${projectId}/estimation`;
   const [plan, setPlan] = useState<Plan>();
@@ -219,7 +225,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
       if (sheet) {
         setDirty(false);
         attempted.current = undefined;
-        return;
+        return next;
       }
       if (draft) {
         const merged = mergeDraft(draft, next.lot_options);
@@ -235,15 +241,17 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     }
   }, [endpoint]);
 
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<EstimateResult>();
   useEffect(() => {
     const controller = new AbortController();
     void request(undefined, undefined, controller.signal);
     return () => controller.abort();
   }, [request]);
   useEffect(() => {
-    if (saved && !busy) window.location.assign(resultUrl);
-  }, [saved, busy, resultUrl]);
+    if (!saved || busy) return;
+    showSavedEstimate(saved);
+    setSaved(undefined);
+  }, [saved, busy, showSavedEstimate]);
 
   function update(next: Lot[]) {
     setLots(next);
@@ -278,7 +286,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     event.preventDefault();
     if (!plan || busy || invalidDetail || blocked || conflicts.length || error === "draft_changed") return;
     if (!dirty && (plan.lot_plan_initialized || plan.lots?.length)) {
-      window.location.assign(resultUrl);
+      router.push(resultUrl);
       return;
     }
     const sheet = attempted.current ?? {
@@ -286,7 +294,7 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
       lots: lots.map(lot => lot.mode === "items" ? lot : { ...lot, items: [] }), comment,
     };
     attempted.current = sheet;
-    void request(sheet).then(() => { if (!attempted.current) setSaved(true); });
+    void request(sheet).then(result => { if (result) setSaved(result); });
   }
 
   return <section className="work-lots" aria-labelledby="lots-title">
@@ -294,8 +302,8 @@ export function WorkLots({ projectId, login, onDirtyChange }: {
     <p className="flow-caption">Étape 3 sur 4</p>
     {!plan && busy && <p role="status">Chargement des lots…</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
-    {error === "criteria_missing" && <p role="alert">Complétez d’abord <a href={`/projets/${projectId}/travaux`}>les critères des travaux</a>.</p>}
-    {error === "tariff_missing" && <p role="alert">Saisissez d’abord un tarif dans <a href={resultUrl}>l’estimation</a>.</p>}
+    {error === "criteria_missing" && <p role="alert">Complétez d’abord <Link href={`/projets/${projectId}/travaux`} onNavigate={confirmNavigation}>les critères des travaux</Link>.</p>}
+    {error === "tariff_missing" && <p role="alert">Saisissez d’abord un tarif dans <Link href={resultUrl} onNavigate={confirmNavigation}>l’estimation</Link>.</p>}
     {error === "draft_changed" && <div className="fee-decision">
       <p role="alert">Le projet a changé. Vérifiez la version actuelle avant de réessayer votre correction.</p>
       <button type="button" className="secondary" disabled={busy} onClick={() => {

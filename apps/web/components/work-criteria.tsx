@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useAutosave } from "./autosave";
 
 export const workTypes = [
@@ -35,13 +36,21 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   initial: Partial<WorkCriteria>;
   login: string;
   onDirtyChange: (dirty: boolean) => void;
-  onSaved: (complete: boolean) => void;
+  onSaved: (criteria: Partial<WorkCriteria>) => void;
 }) {
+  const router = useRouter();
   const [values, setValues] = useState(initial);
   const [status, setStatus] = useState<SaveState>("idle");
   const latest = useRef(initial);
   const pending = useRef(new Set<keyof WorkCriteria>());
   const inFlight = useRef(false);
+  const form = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (status !== "idle" || latest.current === initial) return;
+    latest.current = initial;
+    setValues(initial);
+  }, [initial, status]);
 
   function choose<K extends keyof WorkCriteria>(key: K, value: NonNullable<WorkCriteria[K]>) {
     const next = { ...latest.current, [key]: value };
@@ -71,9 +80,10 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
         return;
       }
       if (!result.ok) throw new Error();
+      const saved: WorkCriteria = await result.json();
+      onSaved(saved);
       const remaining = pending.current.size > 0;
-      onDirtyChange(remaining);
-      if (!remaining) onSaved(fields.every(({ key }) => Boolean(latest.current[key])));
+      if (form.current) onDirtyChange(remaining);
       setStatus(remaining ? "pending" : "saved");
     } catch {
       for (const key of changes) pending.current.add(key);
@@ -86,7 +96,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   useAutosave(() => { void save(); }, status === "pending", values,
     status === "pending" || status === "saving" || status === "error" || status === "expired");
 
-  return <div className="criteria-form">
+  return <div ref={form} className="criteria-form">
     {fields.map((field) => <fieldset className="property-options" data-criterion={field.key} key={field.key}>
       <legend>{field.name}</legend>
       <div>
@@ -111,7 +121,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
     </>}
     <div className="flow-actions">
       <button type="button" disabled={!fields.every(({ key }) => values[key]) || !["idle", "saved"].includes(status)}
-        onClick={() => window.location.assign(`/projets/${projectId}/estimation`)}>
+        onClick={() => router.push(`/projets/${projectId}/estimation`)}>
         Voir l’estimation <span aria-hidden="true">→</span>
       </button>
     </div>
