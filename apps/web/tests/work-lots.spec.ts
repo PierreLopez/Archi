@@ -309,13 +309,24 @@ test("un ajout inachevé reste sur la page et Entrée ajoute le lot à la saisie
   expect(baseRequests).toBe(1);
 });
 
-for (const canAccess of [true, false]) {
-  test(canAccess ? "la reconnexion dans un autre onglet conserve le lot et sa clé de sauvegarde"
-    : "la reconnexion avec un autre compte masque les lots du projet", async ({ page, context }) => {
+for (const { status, temporaryError, title } of [
+  { status: 200, temporaryError: false, title: "la reconnexion conserve le lot et sa clé de sauvegarde" },
+  { status: 200, temporaryError: true, title: "une vérification indisponible masque le projet puis restitue le brouillon" },
+  { status: 404, temporaryError: true, title: "un autre compte ne retrouve pas les lots après une vérification indisponible" },
+  { status: 401, temporaryError: false, title: "une session refusée pendant la vérification masque le brouillon" },
+]) {
+  test(title, async ({ page, context }) => {
     const submissions: unknown[] = [];
     let signedIn = false;
-    await context.route(api, route => signedIn && !canAccess
-      ? route.fulfill({ status: 404 }) : route.fulfill({ json: project }));
+    let accessChecks = 0;
+    await context.route(api, route => signedIn && status !== 200
+      ? route.fulfill({ status }) : route.fulfill({ json: project }));
+    await page.route(api, route => {
+      if (!signedIn) return route.fulfill({ json: project });
+      accessChecks++;
+      if (temporaryError && accessChecks === 1) return route.fulfill({ status: 503 });
+      return status === 200 ? route.fulfill({ json: project }) : route.fulfill({ status });
+    });
     await context.route("**/api/auth/sign-in", route => {
       signedIn = true;
       return route.fulfill({ status: 204 });
@@ -348,16 +359,25 @@ for (const canAccess of [true, false]) {
       await dialog.accept();
     });
     await popup.getByRole("button", { name: "Se connecter" }).click();
-    expect((await verification).status()).toBe(canAccess ? 200 : 404);
-    if (canAccess) {
+    expect((await verification).status()).toBe(temporaryError ? 503 : status);
+    if (temporaryError) {
+      await expect(page.getByRole("main").getByRole("alert")).toHaveText("Impossible de vérifier l’accès au projet.");
+      await expect(page.getByRole("heading", { name: project.name })).toHaveCount(0);
+      await expect(price).toHaveCount(0);
+      await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+    }
+    if (status === 200) {
       await expect(price).toHaveValue("850");
       await page.getByRole("button", { name: "Réessayer l’enregistrement" }).click();
       await expect(page).toHaveURL(/\/estimation$/);
       expect(submissions).toHaveLength(2);
       expect(submissions[1]).toEqual(submissions[0]);
     } else {
-      await expect(page.getByRole("main").getByRole("alert")).toHaveText("Projet introuvable.");
-      await expect(price).toBeHidden();
+      await expect(page.getByRole("main").getByRole("alert"))
+        .toHaveText(status === 404 ? "Projet introuvable." : "Votre session a expiré.");
+      if (status === 401) await expect(page.getByRole("link", { name: "Se reconnecter", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: project.name })).toHaveCount(0);
+      await expect(price).toHaveCount(0);
       expect(submissions).toHaveLength(1);
     }
     expect(dialogs).toEqual([]);

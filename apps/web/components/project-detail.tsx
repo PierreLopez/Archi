@@ -74,7 +74,7 @@ function ProjectOverview({ project, workComplete, path }: {
   </section>;
 }
 
-export function ProjectDetail({ project, view, login, saving, onDirtyChange, onSaved, lotDeparture, onCancelLotDeparture }: {
+export function ProjectDetail({ project, view, login, saving, onDirtyChange, onSaved, lotDeparture, lotAccessPending, onCancelLotDeparture }: {
   project: ProjectRecord;
   view: ProjectView;
   login: string;
@@ -82,6 +82,7 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (project: Project) => void;
   lotDeparture?: () => void;
+  lotAccessPending: boolean;
   onCancelLotDeparture: () => void;
 }) {
   const [workReady, setWorkReady] = useState<boolean>();
@@ -104,7 +105,7 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
       break;
     case "lots":
       panel = <WorkLots projectId={id} login={login} onDirtyChange={onDirtyChange}
-        departure={lotDeparture} onCancelDeparture={onCancelLotDeparture} />;
+        departure={lotDeparture} onCancelDeparture={onCancelLotDeparture} suspended={lotAccessPending} />;
       break;
     case "work":
       panel = estimate?.status === "draft" ? <>
@@ -122,7 +123,7 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
   }
 
   return <div className="estimate-flow project-detail">
-    <header className="project-header">
+    {!lotAccessPending && <header className="project-header">
       {/* Keep document navigation so the browser can protect unsaved changes. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a className="reference-back" href="/projets">← Retour aux projets</a>
@@ -136,8 +137,8 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, onS
         {tabs.map(tab => <a key={tab.view} href={path + projectPaths[tab.view]}
           aria-current={tab.view === view ? "page" : tab.view === activeTab ? "location" : undefined}>{tab.label}</a>)}
       </nav>
-    </header>
-    {editing && estimate?.status === "draft" && <EstimateSteps active={view === "information" ? "project" : view}
+    </header>}
+    {!lotAccessPending && editing && estimate?.status === "draft" && <EstimateSteps active={view === "information" ? "project" : view}
       projectId={id} saving={saving && view !== "lots"} workComplete={workComplete} />}
     {panel}
   </div>;

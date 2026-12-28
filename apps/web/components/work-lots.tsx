@@ -99,8 +99,9 @@ function VatSelect({ label, value, inherited, onChange }: {
   </label>;
 }
 
-function LotRow({ lot, projectVat, references, onUpdate }: {
+function LotRow({ lot, projectVat, references, onUpdate, open, onToggle }: {
   lot: Lot; projectVat?: string; references: Reference[]; onUpdate: (lot: Lot) => void;
+  open: boolean; onToggle: (open: boolean) => void;
 }) {
   const items = lot.items ?? [];
   const detailed = lot.mode === "items";
@@ -112,7 +113,9 @@ function LotRow({ lot, projectVat, references, onUpdate }: {
     }] });
   }
 
-  return <details className="work-lot">
+  return <details className="work-lot" open={open} onToggle={event => {
+    if (event.target === event.currentTarget) onToggle(event.currentTarget.open);
+  }}>
     <summary><span>{lot.name}</span><strong>{euros(lotTotal(lot))}</strong></summary>
     <div className="work-lot-body">
       <label>Mode de saisie
@@ -174,9 +177,10 @@ function LotRow({ lot, projectVat, references, onUpdate }: {
   </details>;
 }
 
-export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelDeparture }: {
+export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelDeparture, suspended }: {
   projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
   departure?: () => void; onCancelDeparture: () => void;
+  suspended: boolean;
 }) {
   const endpoint = `/api/projects/${projectId}/initial-estimate`;
   const resultUrl = `/projets/${projectId}/estimation`;
@@ -191,6 +195,7 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string>();
   const attempted = useRef<Sheet | undefined>(undefined);
+  const openLots = useRef(new Set<string>());
   const form = useRef<HTMLFormElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const pendingLotName = Boolean(adding && name.trim());
@@ -250,12 +255,14 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
     return () => controller.abort();
   }, [request]);
   useEffect(() => {
-    if (!exit || busy) return;
+    if (!exit || busy || suspended) return;
     setExit(undefined);
     exit();
-  }, [exit, busy]);
+  }, [exit, busy, suspended]);
   useEffect(() => {
-    if (departure && dialog.current && !dialog.current.open) dialog.current.showModal();
+    const element = dialog.current;
+    if (departure && element && !element.open) element.showModal();
+    if (!departure && element?.open) element.close();
   }, [departure]);
 
   function closeDeparture() {
@@ -338,6 +345,8 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
     setExit(() => leave);
   }
 
+  if (suspended) return null;
+
   return <section className="work-lots" aria-labelledby="lots-title">
     <h2 id="lots-title">Lots concernés</h2>
     <p className="flow-caption">Étape 3 sur 4</p>
@@ -394,7 +403,11 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
                   onChange={event => toggleLot(lot.key, event.target.checked)} />
                 <span className="visually-hidden">Inclure le lot {lot.name}</span>
               </label>
-              {included ? <LotRow lot={lot} projectVat={plan.vat_rate}
+              {included ? <LotRow lot={lot} projectVat={plan.vat_rate} open={openLots.current.has(lot.key)}
+                onToggle={open => {
+                  if (open) openLots.current.add(lot.key);
+                  else openLots.current.delete(lot.key);
+                }}
                 references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
                 onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
               /> : <div className="work-lot-excluded"><span>{lot.name}</span><small>Exclu</small></div>}

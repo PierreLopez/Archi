@@ -12,7 +12,8 @@ import { EstimateSettings } from "./estimate-settings";
 import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
 import { WorkspaceNavigation } from "./workspace-navigation";
-type Loaded = { projects: ProjectSummary[] } | { project: ProjectRecord } | { error: string; retryable: boolean };
+type Loaded = { projects: ProjectSummary[] } | { project: ProjectRecord }
+  | { error: string; retryable: boolean; loginRequired?: boolean };
 
 export function Workspace({ projectId, projectView = "overview", create = false, references, settings = false }: {
   projectId?: string; projectView?: ProjectView; create?: boolean; references?: ReferenceView; settings?: boolean;
@@ -27,6 +28,9 @@ export function Workspace({ projectId, projectView = "overview", create = false,
     setUnsavedState(value);
   }, []);
   const [lotDeparture, setLotDeparture] = useState<(() => void)>();
+  const [lotAccess, setLotAccess] = useState<"checking" | "unavailable">();
+  const [lotAccessAttempt, setLotAccessAttempt] = useState(0);
+  const lotAccessController = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const endpoint = projectId ? `/api/projects/${projectId}${projectView === "overview" ? "/overview" : ""}` : "/api/projects";
@@ -36,12 +40,19 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${projectPaths[projectView]}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
 
+  const verifyLotAccess = useCallback(() => {
+    lotAccessController.current?.abort();
+    setLotDeparture(undefined);
+    setLotAccess("checking");
+    setLotAccessAttempt(attempt => attempt + 1);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     function show(data: Loaded) {
       if (!controller.signal.aborted) setRequest({ endpoint, data });
     }
-    async function read(preserveLotDraft = false) {
+    async function read() {
       try {
         const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
         if (controller.signal.aborted) return;
@@ -50,19 +61,14 @@ export function Workspace({ projectId, projectView = "overview", create = false,
           return;
         }
         if (response.status === 404) {
-          if (preserveLotDraft) {
-            setUnsaved(false);
-            setLotDeparture(undefined);
-          }
           show({ error: "Projet introuvable.", retryable: false });
           return;
         }
         if (!response.ok) throw new Error();
-        if (preserveLotDraft) return;
         const data = await response.json();
         show(projectId ? { project: data } : { projects: data });
       } catch {
-        if (!preserveLotDraft) show({
+        show({
           error: projectId ? "Impossible de charger le projet." : "Impossible de charger les projets.",
           retryable: true,
         });
@@ -73,8 +79,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
       if (event.persisted) window.location.reload();
     }
     const stopObserving = observeSessionChanges(() => {
-      // Recheck access after signing in from another tab without remounting an authorized draft.
-      if (projectView === "lots" && unsavedNow.current) void read(true);
+      if (projectView === "lots" && unsavedNow.current) verifyLotAccess();
       else window.location.reload();
     });
     window.addEventListener("pageshow", restore);
@@ -83,7 +88,34 @@ export function Workspace({ projectId, projectView = "overview", create = false,
       stopObserving();
       window.removeEventListener("pageshow", restore);
     };
-  }, [endpoint, login, projectId, projectView, standalone, revision, setUnsaved]);
+  }, [endpoint, login, projectId, projectView, standalone, revision, verifyLotAccess]);
+
+  useEffect(() => {
+    if (!lotAccessAttempt || projectView !== "lots") return;
+    const controller = new AbortController();
+    lotAccessController.current = controller;
+    async function verify() {
+      try {
+        const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 404) {
+          const loginRequired = response.status === 401;
+          setRequest({ endpoint, data: {
+            error: loginRequired ? "Votre session a expiré." : "Projet introuvable.",
+            retryable: false, loginRequired,
+          } });
+          setUnsaved(false);
+        } else if (!response.ok) {
+          throw new Error();
+        }
+        setLotAccess(undefined);
+      } catch {
+        if (!controller.signal.aborted) setLotAccess("unavailable");
+      }
+    }
+    void verify();
+    return () => controller.abort();
+  }, [endpoint, lotAccessAttempt, projectView, setUnsaved]);
 
   async function signOut() {
     setBusy(true);
@@ -100,7 +132,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   }
 
   function requestSignOut() {
-    if (unsavedNow.current && projectView === "lots") {
+    if (unsavedNow.current && projectView === "lots" && !lotAccess) {
       setLotDeparture(() => () => { void signOut(); });
     } else if (!unsavedNow.current || window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) {
       void signOut();
@@ -108,7 +140,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
   }
 
   function protectLotNavigation(event: MouseEvent<HTMLDivElement>) {
-    if (!unsavedNow.current || projectView !== "lots" || event.defaultPrevented
+    if (!unsavedNow.current || projectView !== "lots" || lotAccess || event.defaultPrevented
       || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
     const link = event.target.closest("a[href]");
     if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
@@ -128,6 +160,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
       {!standalone && !loaded && <p role="status">Chargement…</p>}
       {loaded && "error" in loaded && <>
         <p role="alert">{loaded.error}</p>
+        {loaded.loginRequired && <p><a href={login}>Se reconnecter</a></p>}
         {loaded.retryable && <button className="secondary" onClick={() => { setRequest(undefined); retry(revision + 1); }}>Réessayer</button>}
         {projectId && <p><Link href="/projets">← Retour aux projets</Link></p>}
       </>}
@@ -139,9 +172,14 @@ export function Workspace({ projectId, projectView = "overview", create = false,
             <ProjectForm login={login} onSaved={(project) => window.location.replace(`/projets/${project.id}/travaux`)} />
           </div>
         : <ProjectList initialProjects={loaded.projects} login={login} />)}
+      {lotAccess === "checking" && <p role="status">Vérification de l’accès au projet…</p>}
+      {lotAccess === "unavailable" && <>
+        <p role="alert">Impossible de vérifier l’accès au projet.</p>
+        <button type="button" className="secondary" onClick={verifyLotAccess}>Réessayer</button>
+      </>}
       {loaded && "project" in loaded && <ProjectDetail key={loaded.project.id} project={loaded.project} view={projectView}
         login={login} saving={unsaved} onDirtyChange={setUnsaved} lotDeparture={lotDeparture}
-        onCancelLotDeparture={() => setLotDeparture(undefined)}
+        lotAccessPending={Boolean(lotAccess)} onCancelLotDeparture={() => setLotDeparture(undefined)}
         onSaved={saved => setRequest({ endpoint, data: { project: { ...loaded.project, ...saved } } })} />}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     </main>
