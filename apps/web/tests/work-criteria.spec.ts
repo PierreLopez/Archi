@@ -132,3 +132,46 @@ test("le layout reprend un choix confirmé après avoir quitté les travaux", as
   await expect(second).not.toBeChecked();
   expect(calls).toBe(1);
 });
+
+test("une ancienne sauvegarde ne désactive pas la protection de la nouvelle saisie", async ({ page }) => {
+  let releaseFirst!: () => void;
+  let releaseSecond!: () => void;
+  const first = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const second = new Promise<void>(resolve => { releaseSecond = resolve; });
+  let calls = 0;
+  await page.route(endpoint, route => route.fulfill({ json: { ...project, estimate: blank } }));
+  await page.route(`${endpoint}/versions`, route => route.fulfill({ json: { versions: [], current: null, initial: null, before: null } }));
+  await page.route(`${endpoint}/work-criteria`, async route => {
+    const data = route.request().postDataJSON();
+    calls++;
+    await (data.finish_level === "economy" ? first : second);
+    await route.fulfill({ json: { ...blank, ...data } });
+  });
+
+  await page.goto(`${projectPath}/travaux`);
+  await page.getByRole("radio", { name: "Économique" }).check();
+  await expect.poll(() => calls).toBe(1);
+  const historyTab = page.getByRole("link", { name: "Historique", exact: true });
+  page.once("dialog", dialog => dialog.accept());
+  await historyTab.click();
+  await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
+
+  await page.goBack();
+  const choice = page.getByRole("radio", { name: "Standard" });
+  await choice.check();
+  await expect.poll(() => calls).toBe(2);
+  const response = page.waitForResponse(item =>
+    item.url().endsWith("/work-criteria") && item.request().postDataJSON().finish_level === "economy");
+  releaseFirst();
+  await (await response).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+  const warning = page.waitForEvent("dialog").then(async dialog => {
+    expect(dialog.message()).toContain("Des modifications ne sont pas enregistrées");
+    await dialog.dismiss();
+  });
+  await Promise.all([warning, historyTab.click()]);
+  await expect(choice).toBeChecked();
+  releaseSecond();
+  await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
+});

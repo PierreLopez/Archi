@@ -44,6 +44,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   const latest = useRef(initial);
   const pending = useRef(new Set<keyof WorkCriteria>());
   const inFlight = useRef(false);
+  const form = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (status !== "idle" || latest.current === initial) return;
@@ -82,7 +83,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
       const saved: WorkCriteria = await result.json();
       onSaved(saved);
       const remaining = pending.current.size > 0;
-      onDirtyChange(remaining);
+      if (form.current) onDirtyChange(remaining);
       setStatus(remaining ? "pending" : "saved");
     } catch {
       for (const key of changes) pending.current.add(key);
@@ -95,7 +96,7 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   useAutosave(() => { void save(); }, status === "pending", values,
     status === "pending" || status === "saving" || status === "error" || status === "expired");
 
-  return <div className="criteria-form">
+  return <div ref={form} className="criteria-form">
     {fields.map((field) => <fieldset className="property-options" data-criterion={field.key} key={field.key}>
       <legend>{field.name}</legend>
       <div>

@@ -102,7 +102,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
         saved = await updated.json();
       }
       persisted.current = snapshot;
-      onDirtyChange?.(latest.current !== snapshot);
+      if (form.current) onDirtyChange?.(latest.current !== snapshot);
       // A late creation response must not take over a different screen.
       if (project || form.current) onSaved(saved);
       setStatus(latest.current === snapshot ? "saved" : "pending");

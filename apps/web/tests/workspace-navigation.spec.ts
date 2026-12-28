@@ -169,6 +169,7 @@ test("annuler puis accepter une navigation Avant sans Navigation API", async ({ 
   const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
   await tabs.getByRole("link", { name: "Aperçu" }).click();
   await expect(page).toHaveURL(path);
+  await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
   await page.goBack();
   const criterion = page.getByRole("radio", { name: "Rafraîchissement" });
   await criterion.check();
