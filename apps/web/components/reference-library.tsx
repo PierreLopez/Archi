@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatEstimateAmount } from "./estimate-amount";
 import { ReferenceCard, ReferenceDetail, type Reference } from "./reference-detail";
 import { ReferenceForm } from "./reference-form";
+import { useWorkspaceSnapshots } from "./workspace-snapshots";
+import type { ConfirmNavigation } from "./navigation-guard";
 
 export type ReferenceView = { view: "list" | "create" | "import" } | { view: "detail"; id: string };
 
@@ -17,30 +19,47 @@ export function referencePath(view: ReferenceView) {
   }
 }
 
+export type ReferencePage = { references: Reference[]; next: number | null };
+
 function ReferenceList({ login }: { login: string }) {
-  const [results, setResults] = useState<{ references: Reference[]; next: number | null }>();
+  const { snapshots: { references }, startRead, cancelRead, finishRead, clearSection, clear } = useWorkspaceSnapshots();
+  const [results, setResults] = useState(references);
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
+    const readVersion = page === 1 ? startRead("references") : undefined;
     async function read() {
       try {
         const response = await fetch(`/api/references?page=${page}`, { signal: controller.signal, cache: "no-store" });
-        if (response.status === 401) { window.location.replace(login); return; }
+        if (controller.signal.aborted) return;
+        if (response.status === 401) { clear(); window.location.replace(login); return; }
+        if (response.status === 403) {
+          clearSection("references");
+          setResults(undefined);
+        }
         if (!response.ok) throw new Error();
-        setResults(await response.json());
+        const data: ReferencePage = await response.json();
+        if (controller.signal.aborted) return;
+        if (readVersion !== undefined) finishRead("references", readVersion, data);
+        setResults(data);
       } catch {
         if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (readVersion !== undefined) cancelRead("references", readVersion);
       }
     }
     void read();
-    return () => controller.abort();
-  }, [page, retry, login]);
+    return () => {
+      controller.abort();
+      if (readVersion !== undefined) cancelRead("references", readVersion);
+    };
+  }, [page, retry, login, startRead, cancelRead, finishRead, clearSection, clear]);
 
   function go(to: number) {
-    setResults(undefined);
+    setResults(to === 1 ? references : undefined);
     setError(false);
     setPage(to);
   }
@@ -241,14 +260,12 @@ function ReferenceImport({ login, onDirtyChange }: { login: string; onDirtyChang
   </>;
 }
 
-export function ReferenceLibrary({ view, login, onDirtyChange }: {
-  view: ReferenceView; login: string; onDirtyChange: (dirty: boolean) => void;
+export function ReferenceLibrary({ view, login, onDirtyChange, confirmNavigation }: {
+  view: ReferenceView; login: string; onDirtyChange: (dirty: boolean) => void; confirmNavigation: ConfirmNavigation;
 }) {
   if (view.view === "list") return <ReferenceList login={login} />;
   return <>
-    {/* Keep document navigation so an unsaved reference triggers the browser warning. */}
-    {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-    <a className="reference-back" href="/references">← Toutes les références</a>
+    <Link className="reference-back" href="/references" onNavigate={confirmNavigation}>← Toutes les références</Link>
     {view.view === "create" && <ReferenceForm login={login} onDirtyChange={onDirtyChange} />}
     {view.view === "import" && <ReferenceImport login={login} onDirtyChange={onDirtyChange} />}
     {view.view === "detail" && <ReferenceDetail id={view.id} login={login} />}

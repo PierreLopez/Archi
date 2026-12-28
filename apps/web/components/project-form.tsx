@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAutosave } from "./autosave";
 import type { WorkCriteria } from "./work-criteria";
 import type { ProjectStatus } from "./project-status";
@@ -23,9 +24,10 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   onSaved: (project: Project) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const initial = project ? {
+  const router = useRouter();
+  const initial = useMemo(() => project ? {
     name: project.name, address: project.address, property_type: project.property_type, area_m2: String(project.area_m2),
-  } : empty;
+  } : empty, [project]);
   const [values, setValues] = useState(initial);
   const [status, setStatus] = useState<SaveState>("idle");
   const latest = useRef(initial);
@@ -33,6 +35,13 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
   const active = useRef(false);
   const requestId = useRef<string>(null);
   const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (status !== "idle" || persisted.current === initial) return;
+    latest.current = initial;
+    persisted.current = initial;
+    setValues(initial);
+  }, [initial, status]);
 
   function change(field: keyof ProjectFields, value: string) {
     const next = { ...latest.current, [field]: value };
@@ -93,8 +102,9 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
         saved = await updated.json();
       }
       persisted.current = snapshot;
-      onDirtyChange?.(latest.current !== snapshot);
-      onSaved(saved);
+      if (form.current) onDirtyChange?.(latest.current !== snapshot);
+      // A late creation response must not take over a different screen.
+      if (project || form.current) onSaved(saved);
       setStatus(latest.current === snapshot ? "saved" : "pending");
     } catch {
       setStatus("error");
@@ -144,7 +154,7 @@ export function ProjectForm({ project, login, onSaved, onDirtyChange }: {
           {project ? "Enregistrer" : "Suivant"}{!project && <span aria-hidden="true"> →</span>}
         </button>
         {project?.estimate && <button type="button" disabled={latest.current !== persisted.current}
-          onClick={() => window.location.assign(`/projets/${project.id}/travaux`)}>
+          onClick={() => router.push(`/projets/${project.id}/travaux`)}>
           Suivant <span aria-hidden="true">→</span>
         </button>}
       </div>

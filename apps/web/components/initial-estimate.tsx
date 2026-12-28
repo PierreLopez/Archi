@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import type { ConfirmNavigation } from "./navigation-guard";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { formatEstimateAmount as amount } from "./estimate-amount";
 import { ArchitectFeesForm, feeModeNames, missionNames, type Fees, type FeeSettings } from "./architect-fees";
@@ -12,7 +14,7 @@ type Comparable = {
   source: "final" | "quotes" | "retained"; cost_ht: string;
   price_per_m2_ht: string; score: string; missing: string[];
 };
-type Result = {
+export type EstimateResult = {
   price_per_m2_ht: string; budget_ht: string; vat: string; vat_rate: string; budget_ttc: string;
   vat_breakdown?: { rate: string; base_ht: string; vat: string }[];
   source: "grid" | "mixed" | "manual"; rule_source: "default" | "personal"; grid_price: string | null;
@@ -36,10 +38,11 @@ type Options = {
 
 const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 4 });
 const dateFR = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+const vatPercentage = (rate: string) => (Number(rate) * 100).toFixed(4).replace(/\.?0+$/, "");
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
-function priceOrigin({ source, rule_source, comparables, grid_weight, comparable_weight }: Result) {
+function priceOrigin({ source, rule_source, comparables, grid_weight, comparable_weight }: EstimateResult) {
   if (source === "manual") return "Tarif manuel";
   const grid = rule_source === "personal" ? "Grille personnalisée" : "Grille par défaut";
   if (source === "grid") return `${grid} · Aucun comparable`;
@@ -104,7 +107,7 @@ function ComparableRows({ items, onReference }: { items: Comparable[]; onReferen
 }
 
 function EstimateSources({ result, onReference, onRecalculate, disabled }: {
-  result: Result; onReference: OpenReference; onRecalculate?: () => void; disabled: boolean;
+  result: EstimateResult; onReference: OpenReference; onRecalculate?: () => void; disabled: boolean;
 }) {
   const count = result.comparables.length;
   return <details className="estimate-sources">
@@ -153,21 +156,25 @@ const shortMissions = {
   full: "Mission complète",
 };
 
-export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, canEditWork }: {
+export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, canEditWork, initialResult, confirmNavigation }: {
   projectId: string; projectArea?: string | number; login: string; onDirtyChange: (dirty: boolean) => void;
   canEditWork: boolean;
+  initialResult?: EstimateResult;
+  confirmNavigation: ConfirmNavigation;
 }) {
-  const [result, setResult] = useState<Result>();
+  // The result is a one-time handoff from the save response for this project.
+  const [seed] = useState(initialResult);
+  const [result, setResult] = useState(seed);
   const [reference, setReference] = useState<string>();
   const referenceLink = useRef<HTMLAnchorElement>(null);
   const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(true);
-  const [manual, setManual] = useState(false);
+  const [busy, setBusy] = useState(!seed);
+  const [manual, setManual] = useState(seed?.source === "manual");
   const [promote, setPromote] = useState(false);
   const [tariffNotice, setTariffNotice] = useState<{ state: "saved" | "conflict" | "retry"; id: string; price: string }>();
-  const [vat, setVat] = useState("");
+  const [vat, setVat] = useState(seed ? vatPercentage(seed.vat_rate) : "");
   const [vatChanged, setVatChanged] = useState(false);
-  const [price, setPrice] = useState("");
+  const [price, setPrice] = useState(seed?.source === "manual" ? seed.source_unit_price ?? seed.price_per_m2_ht : "");
   const lastOptions = useRef<Options>({});
   const [feeDirty, setFeeDirty] = useState(false);
   const [correcting, setCorrecting] = useState(false);
@@ -224,7 +231,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
         if (reason === "tariff_missing") setManual(true);
         return;
       }
-      const data: Result = await response.json();
+      const data: EstimateResult = await response.json();
       setResult(data);
       if (options.promote_tariff && options.manual_price && data.version) {
         setPromote(false);
@@ -236,7 +243,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
         setCorrecting(false);
       }
       if (!options.fee_settings && !options.fee_decision) {
-        setVat((Number(data.vat_rate) * 100).toFixed(4).replace(/\.?0+$/, ""));
+        setVat(vatPercentage(data.vat_rate));
         setVatChanged(false);
         setWorkDirty(false);
         setPrice(data.source === "manual" ? data.source_unit_price ?? data.price_per_m2_ht : "");
@@ -250,10 +257,11 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   }, [projectId, promoteTariff]);
 
   useEffect(() => {
+    if (seed) return;
     const controller = new AbortController();
     void calculate({}, controller.signal);
     return () => controller.abort();
-  }, [calculate]);
+  }, [calculate, seed]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -275,7 +283,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
     <div className="estimate-heading">
       <h2 id="estimate-title">Estimation du projet</h2>
       {canEditWork && !correcting && error !== "criteria_missing" &&
-        <a href={`/projets/${projectId}/travaux`}>Modifier les travaux</a>}
+        <Link href={`/projets/${projectId}/travaux`} onNavigate={confirmNavigation}>Modifier les travaux</Link>}
     </div>
     <p className="flow-caption">{result?.adjusted && result.version ?
       <>Version du <time dateTime={result.version.created_at}>{dateFR.format(new Date(result.version.created_at))}</time></>
@@ -284,7 +292,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
     {!result && !busy && <p>Estimation non calculée.</p>}
     {error === "criteria_missing" && <>
       <p role="alert">Complétez le type de travaux, la gamme et l’état initial dans l’étape Travaux.</p>
-      <a className="action" href={`/projets/${projectId}/travaux`}>Reprendre la saisie</a>
+      <Link className="action" href={`/projets/${projectId}/travaux`} onNavigate={confirmNavigation}>Reprendre la saisie</Link>
     </>}
     {error === "tariff_missing" && <p role="alert">Aucun tarif ne correspond à ces critères. Saisissez un prix au m² pour ce projet.</p>}
     {error === "session" && <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>}
@@ -376,7 +384,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
         {!correcting && <div className="fee-form-actions">
           <button className="secondary" type="button" disabled={busy || feeDirty || workDirty}
             onClick={() => { setCorrecting(true); }}>Ajuster le budget</button>
-          <a className="action" href={`/projets/${projectId}/lots`}>Affiner par lot <span aria-hidden="true">→</span></a>
+          <Link className="action" href={`/projets/${projectId}/lots`} onNavigate={confirmNavigation}>Affiner par lot <span aria-hidden="true">→</span></Link>
         </div>}
         {correcting && <section className="estimate-sources correction-editor" aria-labelledby="correction-title">
           <h2 id="correction-title">Ajuster le budget</h2>
@@ -394,7 +402,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
             onCancel={() => { setCorrecting(false); setCorrectionDirty(false); setChangedSinceRequest(true); }} />
         </section>}
         <CorrectionHistory key={result.version.id} current={result.version.id} projectId={projectId} amount={amount} />
-        <a className="reference-back" href={`/projets/${projectId}/historique`}>Voir toutes les versions</a>
+        <Link className="reference-back" href={`/projets/${projectId}/historique`} onNavigate={confirmNavigation}>Voir toutes les versions</Link>
       </>}
       {fees && !fees.decision_required && <details className="estimate-sources fee-details">
         <summary>Ajuster les honoraires</summary>

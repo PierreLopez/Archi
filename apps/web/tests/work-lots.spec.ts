@@ -64,15 +64,24 @@ test("personnaliser la TVA des travaux par lot et par poste", async ({ page }) =
 test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis retrouver le résultat", async ({ page }) => {
   let failed: unknown;
   let saved = false;
-  await page.route(api, route => route.fulfill({ json: project }));
+  let projectReads = 0;
+  let estimateReads = 0;
+  const persisted = {
+    ...plan, version: { ...baseline, id: "2", budget_ht: "850.00" }, budget_ht: "850.00",
+    price_per_m2_ht: "10.63", vat: "170.00", budget_ttc: "1020.00", adjusted: true,
+    fees: { ...plan.fees, amount_ht: "110.50" },
+    lots: [{ ...sheet[0], amount_ht: "750.00" }, { key: "custom", name: "Échafaudage", amount_ht: "100.00" }],
+  };
+  await page.route(api, route => {
+    projectReads++;
+    return route.fulfill({ json: project });
+  });
   await page.route(`${api}/initial-estimate`, route => {
     const { lot_sheet } = route.request().postDataJSON();
-    if (!lot_sheet) return route.fulfill({ json: saved ? {
-      ...plan, version: { ...baseline, id: "2", budget_ht: "850.00" }, budget_ht: "850.00",
-      price_per_m2_ht: "10.63", vat: "170.00", budget_ttc: "1020.00", adjusted: true,
-      fees: { ...plan.fees, amount_ht: "110.50" },
-      lots: [{ ...sheet[0], amount_ht: "750.00" }, { key: "custom", name: "Échafaudage", amount_ht: "100.00" }],
-    } : plan });
+    if (!lot_sheet) {
+      estimateReads++;
+      return route.fulfill({ json: saved ? persisted : plan });
+    }
     expect(lot_sheet).toMatchObject({
       base_version_id: "1", comment: "Détail après visite",
       lots: [
@@ -86,8 +95,9 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
     }
     expect(lot_sheet).toEqual(failed);
     saved = true;
-    return route.fulfill({ json: plan });
+    return route.fulfill({ json: persisted });
   });
+  await page.route(`${api}/versions`, route => route.fulfill({ json: { versions: [], current: null, initial: null, before: null } }));
   await page.goto(`${path}/estimation`);
   await page.getByRole("link", { name: /Affiner par lot/ }).click();
   await expect(page).toHaveURL(/\/lots$/);
@@ -130,6 +140,21 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.getByRole("heading", { name: "Répartition par lot" })).toBeVisible();
   await expect(page.locator(".estimate-total")).toContainText(/850,00/);
+  expect(projectReads).toBe(1);
+  expect(estimateReads).toBe(2);
+
+  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
+  await tabs.getByRole("link", { name: "Historique" }).click();
+  await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
+  await tabs.getByRole("link", { name: "Estimation" }).click();
+  await expect(page.locator(".estimate-total")).toContainText(/850,00/);
+  expect(projectReads).toBe(1);
+  expect(estimateReads).toBe(3);
+
+  await page.reload();
+  await expect(page.locator(".estimate-total")).toContainText(/850,00/);
+  expect(projectReads).toBe(2);
+  expect(estimateReads).toBe(4);
 });
 
 test("les postes et leurs totaux restent lisibles avec des montants longs et du zoom", async ({ page, browserName }) => {

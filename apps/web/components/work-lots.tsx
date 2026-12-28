@@ -1,7 +1,10 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { ConfirmNavigation } from "./navigation-guard";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { Fees } from "./architect-fees";
+import type { EstimateResult } from "./initial-estimate";
 
 type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string; vat_rate?: string | null };
 type Lot = {
@@ -10,15 +13,16 @@ type Lot = {
 };
 type Source = "final" | "quotes" | "retained";
 type Reference = { id: string; name: string; date: string | null; source: Source; combined_sources?: Source[] | null };
-type Plan = {
-  version: { id: string }; budget_ht: string; vat_rate?: string; lot_options: Lot[];
+type Plan = EstimateResult & {
+  version: NonNullable<EstimateResult["version"]>; lot_options: Lot[];
   lot_conflict: "references_exceed_budget" | "no_residual_weight" | null;
   lot_catalog?: { key: string; name: string }[];
-  lot_references: Record<string, Reference[]>; fees?: Fees; lots?: Lot[]; lot_plan_initialized?: boolean;
+  lot_references: Record<string, Reference[]>; lots?: Lot[]; lot_plan_initialized?: boolean;
 };
 type Sheet = { request_id: string; base_version_id: string; lots: Lot[]; comment: string };
 type Draft = { base: Lot[]; local: Lot[] };
 type LotConflict = { key: string; name: string; local: Lot | undefined };
+export type LotDeparture = { href?: string; leave: () => void };
 
 function mergeDraft(draft: Draft, latest: Lot[]) {
   const local = new Map(draft.local.map(lot => [lot.key, lot]));
@@ -177,11 +181,15 @@ function LotRow({ lot, projectVat, references, onUpdate, open, onToggle }: {
   </details>;
 }
 
-export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelDeparture, suspended }: {
+export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelDeparture, suspended,
+  showSavedEstimate, confirmNavigation }: {
   projectId: string; login: string; onDirtyChange: (dirty: boolean) => void;
-  departure?: () => void; onCancelDeparture: () => void;
+  departure?: LotDeparture; onCancelDeparture: () => void;
   suspended: boolean;
+  showSavedEstimate: (result: EstimateResult) => void;
+  confirmNavigation: ConfirmNavigation;
 }) {
+  const router = useRouter();
   const endpoint = `/api/projects/${projectId}/initial-estimate`;
   const resultUrl = `/projets/${projectId}/estimation`;
   const [plan, setPlan] = useState<Plan>();
@@ -203,13 +211,6 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
 
   useEffect(() => {
     onDirtyChange(editing);
-    if (!editing) return;
-    function protect(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-    window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
   }, [editing, onDirtyChange]);
 
   const request = useCallback(async (sheet?: Sheet, draft?: Draft, signal?: AbortSignal) => {
@@ -231,7 +232,7 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
       if (sheet) {
         setDirty(false);
         attempted.current = undefined;
-        return true;
+        return next;
       }
       if (draft) {
         const merged = mergeDraft(draft, next.lot_options);
@@ -313,7 +314,12 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
     && error !== "draft_changed" && !pendingLotName);
   const needsVersion = Boolean(dirty || (!plan?.lot_plan_initialized && !plan?.lots?.length));
 
-  function saveAndLeave(leave: () => void) {
+  function goToEstimate(result?: EstimateResult) {
+    if (result) showSavedEstimate(result);
+    else router.push(resultUrl);
+  }
+
+  function saveAndLeave(leave: (result?: EstimateResult) => void) {
     if (!plan || !canSave) return;
     if (!needsVersion) {
       leave();
@@ -324,12 +330,14 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
       lots: includedLots.map(lot => lot.mode === "items" ? lot : { ...lot, items: [] }), comment,
     };
     attempted.current = sheet;
-    void request(sheet).then(saved => { if (saved) setExit(() => leave); });
+    void request(sheet).then(result => {
+      if (result) setExit(() => () => leave(result));
+    });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    saveAndLeave(() => window.location.assign(resultUrl));
+    saveAndLeave(goToEstimate);
   }
 
   function discardAndLeave(leave: () => void) {
@@ -355,8 +363,8 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
       <a href={login} target="_blank" rel="noopener">Se reconnecter dans un autre onglet</a>
       {plan && " puis réessayez l’enregistrement."}
     </p>}
-    {error === "criteria_missing" && <p role="alert">Complétez d’abord <a href={`/projets/${projectId}/travaux`}>les critères des travaux</a>.</p>}
-    {error === "tariff_missing" && <p role="alert">Saisissez d’abord un tarif dans <a href={resultUrl}>l’estimation</a>.</p>}
+    {error === "criteria_missing" && <p role="alert">Complétez d’abord <Link href={`/projets/${projectId}/travaux`} onNavigate={confirmNavigation}>les critères des travaux</Link>.</p>}
+    {error === "tariff_missing" && <p role="alert">Saisissez d’abord un tarif dans <Link href={resultUrl} onNavigate={confirmNavigation}>l’estimation</Link>.</p>}
     {error === "draft_changed" && <div className="fee-decision">
       <p role="alert">Le projet a changé. Vérifiez la version actuelle avant de réessayer votre correction.</p>
       <button type="button" className="secondary" disabled={busy} onClick={() => {
@@ -466,11 +474,13 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
       <div className="flow-actions">
         <button type="button" className="secondary" autoFocus onClick={closeDeparture}>Rester sur les lots</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => {
-          if (departure) discardAndLeave(departure);
+          if (departure) discardAndLeave(departure.leave);
         }}>Quitter sans enregistrer</button>
         <button type="button" disabled={!canSave} onClick={() => {
           closeDeparture();
-          if (departure && form.current?.reportValidity()) saveAndLeave(departure);
+          if (departure && form.current?.reportValidity()) {
+            saveAndLeave(departure.href === resultUrl ? goToEstimate : departure.leave);
+          }
         }}>Enregistrer et quitter</button>
       </div>
     </dialog>
