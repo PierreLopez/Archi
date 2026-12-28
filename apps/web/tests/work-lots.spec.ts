@@ -39,10 +39,11 @@ test("le total et l’action des lots restent à portée sur une liste longue", 
   const next = page.getByRole("button", { name: "Voir l’estimation" });
   const budget = page.getByText("Budget travaux HT", { exact: true });
   const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
+  const footer = page.locator(".lot-footer");
   await expect(next).toBeInViewport({ ratio: 1 });
   await expect(budget).toBeInViewport({ ratio: 1 });
   await expect(steps).toBeInViewport({ ratio: 1 });
-  const nextPosition = await next.boundingBox();
+  const footerBottom = await footer.evaluate(element => element.getBoundingClientRect().bottom);
 
   const last = list.getByText("Lot témoin 20", { exact: true });
   await list.press("End");
@@ -54,7 +55,7 @@ test("le total et l’action des lots restent à portée sur une liste longue", 
   const save = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(budget).toBeInViewport({ ratio: 1 });
-  expect((await save.boundingBox())?.y).toBe(nextPosition?.y);
+  expect(await footer.evaluate(element => element.getBoundingClientRect().bottom)).toBe(footerBottom);
   expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
   await page.screenshot({ path: test.info().outputPath("lots-chiffres-en-bas.png") });
