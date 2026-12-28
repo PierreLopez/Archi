@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ConfirmNavigation } from "./navigation-guard";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { EstimateResult } from "./initial-estimate";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 type Item = { id: string; name: string; quantity: string; unit: string; unit_price_ht: string; vat_rate?: string | null };
 type Lot = {
@@ -355,9 +356,7 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
 
   if (suspended) return null;
 
-  return <section className="work-lots" aria-labelledby="lots-title">
-    <h2 id="lots-title">Lots concernés</h2>
-    <p className="flow-caption">Étape 3 sur 4</p>
+  const feedback = <>
     {!plan && busy && <p role="status">Chargement des lots…</p>}
     {error === "session" && <p role="alert">Votre session a expiré.{" "}
       <a href={login} target="_blank" rel="noopener">Se reconnecter dans un autre onglet</a>
@@ -393,78 +392,89 @@ export function WorkLots({ projectId, login, onDirtyChange, departure, onCancelD
       {plan?.lot_conflict === "references_exceed_budget" ? "Les coûts des références dépassent le budget." : "La répartition proposée ne couvre pas le budget."}
       {" Ajustez les lots avant d’enregistrer."}
     </p>}
-    {plan && <form ref={form} onSubmit={submit} onInvalid={event => {
+  </>;
+
+  return <section className="work-lots workspace-stack" aria-labelledby="lots-title">
+    {plan && (error || blocked || conflicts.length > 0) && <div className="workspace-chrome">{feedback}</div>}
+    <form className="workspace-stack" ref={form} onSubmit={submit} onInvalid={event => {
       let details = (event.target as HTMLElement).closest("details");
       while (details) {
         details.open = true;
         details = details.parentElement?.closest("details") ?? null;
       }
     }}>
-      <fieldset className="work-lots-fields" disabled={busy || conflicts.length > 0}>
-        {lots.length > 0 && <p className="lot-scope-hint">Décochez les lots hors périmètre.</p>}
-        <div className="work-lot-list">
-          {lots.map(lot => {
-            const included = !excludedKeys.includes(lot.key);
-            return <div key={lot.key} className="work-lot-entry">
-              <label className="work-lot-toggle">
-                <input type="checkbox" checked={included} disabled={!included && includedLots.length >= 60}
-                  onChange={event => toggleLot(lot.key, event.target.checked)} />
-                <span className="visually-hidden">Inclure le lot {lot.name}</span>
-              </label>
-              {included ? <LotRow lot={lot} projectVat={plan.vat_rate} open={openLots.current.has(lot.key)}
-                onToggle={open => {
-                  if (open) openLots.current.add(lot.key);
-                  else openLots.current.delete(lot.key);
-                }}
-                references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
-                onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
-              /> : <div className="work-lot-excluded"><span>{lot.name}</span><small>Exclu</small></div>}
-            </div>;
-          })}
-        </div>
-        {lots.length === 0 && <p>Aucun lot.</p>}
-        {adding ? <div className="add-lot">
-          <label>Nom du lot<input list="standard-lots" maxLength={120} value={name}
-            onChange={event => {
-              const nextName = event.target.value;
-              setName(nextName);
-              onDirtyChange(dirty || Boolean(nextName.trim()));
-            }}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              addLot();
-            }} /></label>
-          <datalist id="standard-lots">
-            {plan.lot_catalog?.filter(candidate => !lots.some(lot => lot.key === candidate.key)).map(lot =>
-              <option key={lot.key} value={lot.name} />)}
-          </datalist>
-          <button type="button" onClick={addLot} disabled={!name.trim() || lots.some(lot => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr"))}>Ajouter</button>
-          <button type="button" className="secondary" onClick={() => {
-            setAdding(false);
-            setName("");
-            onDirtyChange(dirty);
-          }}>Annuler</button>
-        </div> : <button className="secondary" type="button" disabled={includedLots.length >= 60} onClick={() => setAdding(true)}>Ajouter un lot</button>}
+      <WorkspaceScroll label="Lots et postes de travaux">
+        <h2 id="lots-title">Lots concernés</h2>
+        <p className="flow-caption">Étape 3 sur 4</p>
+        {!plan && feedback}
+        {plan && <fieldset className="work-lots-fields" disabled={busy || conflicts.length > 0}>
+          {lots.length > 0 && <p className="lot-scope-hint">Décochez les lots hors périmètre.</p>}
+          <div className="work-lot-list">
+            {lots.map(lot => {
+              const included = !excludedKeys.includes(lot.key);
+              return <div key={lot.key} className="work-lot-entry">
+                <label className="work-lot-toggle">
+                  <input type="checkbox" checked={included} disabled={!included && includedLots.length >= 60}
+                    onChange={event => toggleLot(lot.key, event.target.checked)} />
+                  <span className="visually-hidden">Inclure le lot {lot.name}</span>
+                </label>
+                {included ? <LotRow lot={lot} projectVat={plan.vat_rate} open={openLots.current.has(lot.key)}
+                  onToggle={open => {
+                    if (open) openLots.current.add(lot.key);
+                    else openLots.current.delete(lot.key);
+                  }}
+                  references={Array.isArray(plan.lot_references[lot.key]) ? plan.lot_references[lot.key] : []}
+                  onUpdate={change => update(lots.map(existing => existing.key === lot.key ? change : existing))}
+                /> : <div className="work-lot-excluded"><span>{lot.name}</span><small>Exclu</small></div>}
+              </div>;
+            })}
+          </div>
+          {lots.length === 0 && <p>Aucun lot.</p>}
+          {adding ? <div className="add-lot">
+            <label>Nom du lot<input list="standard-lots" maxLength={120} value={name}
+              onChange={event => {
+                const nextName = event.target.value;
+                setName(nextName);
+                onDirtyChange(dirty || Boolean(nextName.trim()));
+              }}
+              onKeyDown={event => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                addLot();
+              }} /></label>
+            <datalist id="standard-lots">
+              {plan.lot_catalog?.filter(candidate => !lots.some(lot => lot.key === candidate.key)).map(lot =>
+                <option key={lot.key} value={lot.name} />)}
+            </datalist>
+            <button type="button" onClick={addLot} disabled={!name.trim() || lots.some(lot => lot.name.toLocaleLowerCase("fr") === name.trim().toLocaleLowerCase("fr"))}>Ajouter</button>
+            <button type="button" className="secondary" onClick={() => {
+              setAdding(false);
+              setName("");
+              onDirtyChange(dirty);
+            }}>Annuler</button>
+          </div> : <button className="secondary" type="button" disabled={includedLots.length >= 60} onClick={() => setAdding(true)}>Ajouter un lot</button>}
+          <details className="lot-comment">
+            <summary>Ajouter un motif</summary>
+            <label>Motif de la correction <textarea rows={2} maxLength={1000} value={comment}
+              onChange={event => { setComment(event.target.value); markDirty(); }} /></label>
+          </details>
+        </fieldset>}
+      </WorkspaceScroll>
+      {plan && <footer className="workspace-footer lot-footer">
         <dl className="lot-budget" aria-live="polite">
           <div><dt>Budget travaux HT</dt><dd>{euros(budget)}</dd></div>
           {plan.fees && <div><dt>Honoraires HT</dt><dd>{manual ?
             budget === scaled(plan.budget_ht, 2) && plan.fees.amount_ht ? euros(scaled(plan.fees.amount_ht, 2)) : "Forfait à confirmer"
             : rate ? euros((budget * scaled(rate, 6) + BigInt(500000)) / million) : "À calculer"}</dd></div>}
         </dl>
-        <details className="lot-comment">
-          <summary>Ajouter un motif</summary>
-          <label>Motif de la correction <textarea rows={2} maxLength={1000} value={comment}
-            onChange={event => { setComment(event.target.value); markDirty(); }} /></label>
-        </details>
         <div className="flow-actions">
           <button type="submit" disabled={!canSave}>
             {busy ? "Enregistrement…" : (error === "unavailable" || error === "session") && attempted.current ? "Réessayer l’enregistrement"
               : needsVersion ? "Enregistrer et voir l’estimation" : "Voir l’estimation"} <span aria-hidden="true">→</span>
           </button>
         </div>
-      </fieldset>
-    </form>}
+      </footer>}
+    </form>
     <dialog ref={dialog} className="reference-dialog project-delete-dialog" aria-labelledby="lot-departure-title"
       aria-describedby="lot-departure-message" onCancel={event => { event.preventDefault(); closeDeparture(); }}>
       <h2 id="lot-departure-title">Modifications des lots</h2>

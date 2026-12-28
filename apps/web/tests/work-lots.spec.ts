@@ -27,6 +27,53 @@ const plan = {
   },
 };
 
+test("le total et l’action des lots restent à portée sur une liste longue", async ({ page }, testInfo) => {
+  if (testInfo.project.use.isMobile) await page.setViewportSize({ width: 320, height: 568 });
+  const lots = Array.from({ length: 20 }, (_, index) => ({
+    ...sheet[0], key: `lot-${index + 1}`, name: `Lot témoin ${index + 1}`,
+  }));
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: { ...plan, lot_options: lots } }));
+  await page.goto(`${path}/lots`);
+  const list = page.getByRole("region", { name: "Lots et postes de travaux" });
+  const next = page.getByRole("button", { name: "Voir l’estimation" });
+  const budget = page.getByText("Budget travaux HT", { exact: true });
+  const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
+  const footer = page.locator(".lot-footer");
+  await expect(next).toBeInViewport({ ratio: 1 });
+  await expect(budget).toBeInViewport({ ratio: 1 });
+  await expect(steps).toBeInViewport({ ratio: 1 });
+  const footerBottom = await footer.evaluate(element => element.getBoundingClientRect().bottom);
+
+  const last = list.getByText("Lot témoin 20", { exact: true });
+  await list.press("End");
+  await expect(list.getByText("Ajouter un motif", { exact: true })).toBeInViewport();
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await last.click();
+  const amount = list.getByRole("spinbutton", { name: "Montant du lot HT" });
+  await amount.click();
+  await amount.fill("850");
+  const save = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(budget).toBeInViewport({ ratio: 1 });
+  expect(await footer.evaluate(element => element.getBoundingClientRect().bottom)).toBe(footerBottom);
+  expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(page.viewportSize()!.height);
+  await page.screenshot({ path: test.info().outputPath("lots-chiffres-en-bas.png") });
+
+  if (testInfo.project.use.isMobile) {
+    await page.setViewportSize({ width: 320, height: 300 });
+    await amount.scrollIntoViewIfNeeded();
+    await expect(amount).toBeInViewport({ ratio: 1 });
+    await expect(amount).toHaveValue("850");
+    await expect(save).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(300);
+    await page.screenshot({ path: test.info().outputPath("lots-hauteur-clavier.png") });
+  }
+});
+
 test("personnaliser la TVA des travaux par lot et par poste", async ({ page }) => {
   let saved = false;
   const detailed = { ...sheet[0], mode: "items", items: [{
@@ -294,6 +341,16 @@ test("quitter les lots demande un choix et attend la confirmation de la sauvegar
   await expect(dialog).toBeHidden();
   await expect(estimateStep).toBeFocused();
   await expect(price).toHaveValue("850");
+  const menu = page.getByRole("button", { name: /^Menu/ });
+  if (await menu.isVisible()) {
+    await menu.click();
+    const projects = page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Projets" });
+    await projects.press("Enter");
+    await dialog.getByRole("button", { name: "Rester sur les lots" }).click();
+    await expect(projects).toBeFocused();
+    await projects.press("Escape");
+    await expect(menu).toBeFocused();
+  }
   await estimateStep.click();
   await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
   await expect(page.getByText(/Version non confirmée/)).toBeVisible();

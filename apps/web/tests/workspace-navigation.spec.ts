@@ -24,6 +24,27 @@ async function openNavigation(page: Page) {
   await expect(navigation(page)).toBeVisible();
 }
 
+for (const width of [320, 390]) {
+  test(`le menu mobile se ferme lorsque le focus atteint la page à ${width} px`, async ({ page, browserName }) => {
+    await page.setViewportSize({ width, height: 568 });
+    await page.route("**/api/projects", route => route.fulfill({ json: [project] }));
+    await page.goto("/projets");
+    const search = page.getByRole("searchbox", { name: "Rechercher un projet" });
+    const advanceFocus = () => page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    await expect(search).toBeVisible();
+    await openNavigation(page);
+    for (const name of ["Projets", "Références", "Paramètres"]) {
+      await advanceFocus();
+      await expect(navigation(page).getByRole("link", { name, exact: true })).toBeFocused();
+    }
+    await advanceFocus();
+    await expect(page.getByRole("button", { name: "Se déconnecter" })).toBeFocused();
+    await advanceFocus();
+    await expect(search).toBeFocused();
+    await expect(navigation(page)).toBeHidden();
+  });
+}
+
 test("naviguer au clavier entre les sections et identifier la section active", async ({ page, browserName }) => {
   await page.route("**/api/projects", route => route.fulfill({ json: [] }));
   await page.route("**/api/references?page=1", route => route.fulfill({ json: { references: [], next: null } }));
@@ -94,6 +115,7 @@ test("recharger une URL de projet et retrouver la liste avec le filtre", async (
   await expect(page.getByRole("heading", { name: project.name, exact: true })).toBeVisible();
   await openNavigation(page);
   await expect(navigation(page).getByRole("link", { name: "Projets", exact: true })).toHaveAttribute("aria-current", "location");
+  if (await menu(page).isVisible()) await menu(page).press("Escape");
   await page.getByRole("link", { name: "Retour aux projets" }).click();
   await expect(search).toHaveValue("verriere");
 });

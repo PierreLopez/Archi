@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { conditions, finishLevels, workTypes, type WorkCriteria } from "./work-criteria";
 import { useWorkspaceSnapshots } from "./workspace-snapshots";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 type WorkType = NonNullable<WorkCriteria["work_type"]>;
 type Finish = NonNullable<WorkCriteria["finish_level"]>;
@@ -157,6 +158,12 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
   const busy = Boolean(pending);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  useLayoutEffect(() => {
+    content.current?.scrollTo({ top: 0 });
+  }, [tab, historical?.revision]);
 
   const read = useCallback(async (signal?: AbortSignal) => {
     setPending("loading");
@@ -260,31 +267,35 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
   }
 
   const selected = historical ?? settings;
-  return <section id="settings-values" className="estimate-flow settings-view">
-    <h1>Règles d’estimation</h1>
-    {!selected && busy && <p role="status">Chargement…</p>}
-    {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
-      : error === "conflict" ? <>
-        <p role="alert">Les règles ont changé dans un autre onglet. Votre saisie reste disponible.</p>
-        <button type="button" className="secondary" disabled={busy} onClick={() => {
-          if (window.confirm("Charger la dernière version et abandonner les modifications de cet onglet ?")) void read();
-        }}>Charger la dernière version</button>
-      </> : error && <>
-        <p role="alert">{error}</p>
-        {error === loadErrorMessage && <button className="secondary" type="button" disabled={busy || dirty}
-          onClick={() => { void read(); }}>Réessayer</button>}
+  return <section className="estimate-flow settings-view workspace-stack">
+    <div className="workspace-chrome">
+      <h1 ref={title} tabIndex={-1}>Règles d’estimation</h1>
+      {!selected && busy && <p role="status">Chargement…</p>}
+      {error === "session" ? <p role="alert">Votre session a expiré. <a href={login}>Se reconnecter</a></p>
+        : error === "conflict" ? <>
+          <p role="alert">Les règles ont changé dans un autre onglet. Votre saisie reste disponible.</p>
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            if (window.confirm("Charger la dernière version et abandonner les modifications de cet onglet ?")) void read();
+          }}>Charger la dernière version</button>
+        </> : error && <>
+          <p role="alert">{error}</p>
+          {error === loadErrorMessage && <button className="secondary" type="button" disabled={busy || dirty}
+            onClick={() => { void read(); }}>Réessayer</button>}
+        </>}
+      {selected && <>
+        <p className="flow-caption">
+          {selected.revision === 0 ? "Règles par défaut" : `Version ${selected.revision}`}
+          {selected.changed_at && ` · ${dateFR.format(new Date(selected.changed_at))}`}
+        </p>
+        {historical && <button className="secondary" type="button" onClick={() => setHistorical(undefined)}>Revenir aux règles actuelles</button>}
+        <nav className="settings-tabs" aria-label="Catégories de règles">
+          {tabs.map(([key, label]) => <button key={key} className="secondary" aria-pressed={tab === key}
+            type="button" onClick={() => setTab(key)}>{label}</button>)}
+        </nav>
       </>}
-    {selected && <>
-      <p className="flow-caption">
-        {selected.revision === 0 ? "Règles par défaut" : `Version ${selected.revision}`}
-        {selected.changed_at && ` · ${dateFR.format(new Date(selected.changed_at))}`}
-      </p>
-      {historical && <button className="secondary" type="button" onClick={() => setHistorical(undefined)}>Revenir aux règles actuelles</button>}
-      <nav className="settings-tabs" aria-label="Catégories de règles">
-        {tabs.map(([key, label]) => <button key={key} className="secondary" aria-pressed={tab === key}
-          type="button" onClick={() => setTab(key)}>{label}</button>)}
-      </nav>
-      <form method="post" className="settings-form" onSubmit={save}>
+    </div>
+    {selected && <form method="post" className="settings-form workspace-stack" onSubmit={save}>
+      <WorkspaceScroll label="Règles de la catégorie" ref={content}>
         {(tab === "prices" || tab === "lots") && <label className="settings-work">Type de travaux
           <select className="archi-select" value={work} onChange={event => setWork(event.target.value as WorkType)}>
             {workTypes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -295,35 +306,39 @@ export function EstimateSettings({ login, onDirtyChange }: { login: string; onDi
           {tab === "fees" && <FeesTable rules={selected.rules} update={update} />}
           {tab === "comparables" && <Comparables rules={selected.rules} update={update} />}
           {tab === "lots" && <Lots rules={selected.rules} work={work} update={update} />}
-          {!historical && <div className="flow-actions">
-            <button type="submit" disabled={!dirty || error === "conflict"}>{pending === "saving" ? "Enregistrement…" : "Enregistrer les règles"}</button>
-          </div>}
         </fieldset>
-      </form>
-      {saved && <p role="status">Règles enregistrées pour les prochains calculs.</p>}
-      <details className="estimate-sources settings-history" onToggle={event => {
-        setHistoryOpen(event.currentTarget.open);
-        if (event.currentTarget.open && !history && !historyBusy && !historyError) void loadHistory();
-      }}>
-        <summary>Historique des règles</summary>
-        {historyBusy && <p role="status">Chargement…</p>}
-        {historyError && <>
-          <p role="alert">Historique indisponible.</p>
-          <button type="button" className="secondary" onClick={() => { void loadHistory(history?.before ?? undefined); }}>Réessayer</button>
-        </>}
-        {history?.versions.length === 0 && <p>Aucune version personnelle.</p>}
-        {history && history.versions.length > 0 && <ul className="correction-history">
-          {history.versions.map(row => <li key={row.revision}>
-            <button type="button" className="secondary" onClick={() => {
-              setHistorical(row);
-              document.getElementById("settings-values")?.scrollIntoView({ block: "start" });
-            }}>Voir la version {row.revision}</button>
-            {row.changed_at && <time dateTime={row.changed_at}>{dateFR.format(new Date(row.changed_at))}</time>}
-          </li>)}
-        </ul>}
-        {history?.before && !historyError && <button type="button" className="secondary" disabled={historyBusy}
-          onClick={() => { void loadHistory(history.before ?? undefined); }}>Versions précédentes</button>}
-      </details>
-    </>}
+        <details className="estimate-sources settings-history" onToggle={event => {
+          setHistoryOpen(event.currentTarget.open);
+          if (event.currentTarget.open && !history && !historyBusy && !historyError) void loadHistory();
+        }}>
+          <summary>Historique des règles</summary>
+          {historyBusy && <p role="status">Chargement…</p>}
+          {historyError && <>
+            <p role="alert">Historique indisponible.</p>
+            <button type="button" className="secondary" onClick={() => { void loadHistory(history?.before ?? undefined); }}>Réessayer</button>
+          </>}
+          {history?.versions.length === 0 && <p>Aucune version personnelle.</p>}
+          {history && history.versions.length > 0 && <ul className="correction-history">
+            {history.versions.map(row => <li key={row.revision}>
+              <button type="button" className="secondary" onClick={() => {
+                setHistorical(row);
+                title.current?.focus();
+              }}>Voir la version {row.revision}</button>
+              {row.changed_at && <time dateTime={row.changed_at}>{dateFR.format(new Date(row.changed_at))}</time>}
+            </li>)}
+          </ul>}
+          {history?.before && !historyError && <button type="button" className="secondary" disabled={historyBusy}
+            onClick={() => { void loadHistory(history.before ?? undefined); }}>Versions précédentes</button>}
+        </details>
+      </WorkspaceScroll>
+      {!historical && <footer className="workspace-footer">
+        {saved && <p role="status">Règles enregistrées pour les prochains calculs.</p>}
+        <div className="flow-actions">
+          <button type="submit" disabled={busy || !dirty || error === "conflict"}>
+            {pending === "saving" ? "Enregistrement…" : "Enregistrer les règles"}
+          </button>
+        </div>
+      </footer>}
+    </form>}
   </section>;
 }

@@ -12,6 +12,7 @@ import { ProjectForm, type Project } from "./project-form";
 import { projectStatuses } from "./project-status";
 import { WorkCriteriaForm, type WorkCriteria } from "./work-criteria";
 import { WorkLots, type LotDeparture } from "./work-lots";
+import { WorkspaceScroll } from "./workspace-scroll";
 
 export const projectPaths = {
   overview: "",
@@ -107,24 +108,26 @@ export function ProjectDetail({ project, view, login, saving, onDirtyChange, con
   const workComplete = Boolean(estimate?.work_type && estimate.finish_level && estimate.initial_condition);
   const editing = view === "information" || view === "work" || view === "lots";
 
-  return <div className="estimate-flow project-detail">
-    {!lotAccessPending && <header className="project-header">
-      <Link className="reference-back" href={editing ? path : "/projets"} onNavigate={confirmNavigation}>
-        {editing ? "← Retour à l’aperçu" : "← Retour aux projets"}
-      </Link>
-      <h1>{project.name}</h1>
-      <div className="project-header-meta">
-        <span>{project.address}</span>
-        <span>{number.format(Number(project.area_m2))} m²</span>
-        <span className="project-status">{projectStatuses[project.status ?? "draft"]}</span>
-      </div>
-      {!editing && <nav className="project-tabs" aria-label="Navigation du projet">
-        {tabs.map(tab => <Link key={tab.view} href={path + projectPaths[tab.view]} onNavigate={confirmNavigation}
-          aria-current={tab.view === view ? "page" : undefined}>{tab.label}</Link>)}
-      </nav>}
-    </header>}
-    {!lotAccessPending && editing && estimate?.status === "draft" && <EstimateSteps active={view === "information" ? "project" : view}
-      projectId={id} saving={saving && view !== "lots"} workComplete={workComplete} confirmNavigation={confirmNavigation} />}
+  return <div className="estimate-flow project-detail workspace-stack">
+    {!lotAccessPending && <div className="workspace-chrome">
+      <header className="project-header">
+        <Link className="reference-back" href={editing ? path : "/projets"} onNavigate={confirmNavigation}>
+          {editing ? "← Retour à l’aperçu" : "← Retour aux projets"}
+        </Link>
+        <h1>{project.name}</h1>
+        <div className="project-header-meta">
+          <span>{project.address}</span>
+          <span>{number.format(Number(project.area_m2))} m²</span>
+          <span className="project-status">{projectStatuses[project.status ?? "draft"]}</span>
+        </div>
+        {!editing && <nav className="project-tabs" aria-label="Navigation du projet">
+          {tabs.map(tab => <Link key={tab.view} href={path + projectPaths[tab.view]} onNavigate={confirmNavigation}
+            aria-current={tab.view === view ? "page" : undefined}>{tab.label}</Link>)}
+        </nav>}
+      </header>
+      {editing && estimate?.status === "draft" && <EstimateSteps active={view === "information" ? "project" : view}
+        projectId={id} saving={saving && view !== "lots"} workComplete={workComplete} confirmNavigation={confirmNavigation} />}
+    </div>}
     <ProjectPanelContext.Provider value={{
       project, login, onDirtyChange, confirmNavigation, onSaved, onCriteriaSaved, savedEstimate,
       lotDeparture, lotAccessPending, onCancelLotDeparture,
@@ -151,8 +154,10 @@ export function ProjectPanel({ view }: { view: ProjectView }) {
 
   switch (view) {
     case "overview":
-      return <ProjectOverview project={project}
-        workComplete={Boolean(estimate?.work_type && estimate.finish_level && estimate.initial_condition)} path={`/projets/${id}`} />;
+      return <WorkspaceScroll label="Aperçu du projet">
+        <ProjectOverview project={project}
+          workComplete={Boolean(estimate?.work_type && estimate.finish_level && estimate.initial_condition)} path={`/projets/${id}`} />
+      </WorkspaceScroll>;
     case "history":
       return <EstimateHistory projectId={id} login={login} />;
     case "estimate":
@@ -163,16 +168,10 @@ export function ProjectPanel({ view }: { view: ProjectView }) {
         showSavedEstimate={showSavedEstimate} confirmNavigation={confirmNavigation}
         departure={lotDeparture} onCancelDeparture={onCancelLotDeparture} suspended={lotAccessPending} />;
     case "work":
-      return estimate?.status === "draft" ? <>
-        <h2>Décrire les travaux</h2>
-        <p className="flow-caption">Étape 2 sur 4</p>
-        <WorkCriteriaForm projectId={id} initial={estimate} login={login} onDirtyChange={onDirtyChange} onSaved={onCriteriaSaved} />
-      </> : <p role="alert">Aucun brouillon de travaux disponible.</p>;
+      return estimate?.status === "draft"
+        ? <WorkCriteriaForm projectId={id} initial={estimate} login={login} onDirtyChange={onDirtyChange} onSaved={onCriteriaSaved} />
+        : <p role="alert">Aucun brouillon de travaux disponible.</p>;
     case "information":
-      return <>
-        <h2>Informations du projet</h2>
-        <p className="flow-caption">Étape 1 sur 4</p>
-        <ProjectForm project={project} login={login} onSaved={onSaved} onDirtyChange={onDirtyChange} />
-      </>;
+      return <ProjectForm project={project} login={login} onSaved={onSaved} onDirtyChange={onDirtyChange} />;
   }
 }
