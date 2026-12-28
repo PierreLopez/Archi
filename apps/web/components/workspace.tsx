@@ -41,7 +41,7 @@ export function Workspace({ projectId, projectView = "overview", create = false,
     function show(data: Loaded) {
       if (!controller.signal.aborted) setRequest({ endpoint, data });
     }
-    async function read() {
+    async function read(preserveLotDraft = false) {
       try {
         const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
         if (controller.signal.aborted) return;
@@ -50,14 +50,19 @@ export function Workspace({ projectId, projectView = "overview", create = false,
           return;
         }
         if (response.status === 404) {
+          if (preserveLotDraft) {
+            setUnsaved(false);
+            setLotDeparture(undefined);
+          }
           show({ error: "Projet introuvable.", retryable: false });
           return;
         }
         if (!response.ok) throw new Error();
+        if (preserveLotDraft) return;
         const data = await response.json();
         show(projectId ? { project: data } : { projects: data });
       } catch {
-        show({
+        if (!preserveLotDraft) show({
           error: projectId ? "Impossible de charger le projet." : "Impossible de charger les projets.",
           retryable: true,
         });
@@ -67,14 +72,18 @@ export function Workspace({ projectId, projectView = "overview", create = false,
     function restore(event: PageTransitionEvent) {
       if (event.persisted) window.location.reload();
     }
-    const stopObserving = observeSessionChanges(() => window.location.reload());
+    const stopObserving = observeSessionChanges(() => {
+      // Recheck access after signing in from another tab without remounting an authorized draft.
+      if (projectView === "lots" && unsavedNow.current) void read(true);
+      else window.location.reload();
+    });
     window.addEventListener("pageshow", restore);
     return () => {
       controller.abort();
       stopObserving();
       window.removeEventListener("pageshow", restore);
     };
-  }, [endpoint, login, projectId, standalone, revision]);
+  }, [endpoint, login, projectId, projectView, standalone, revision, setUnsaved]);
 
   async function signOut() {
     setBusy(true);
