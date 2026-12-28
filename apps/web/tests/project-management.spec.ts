@@ -107,7 +107,7 @@ test("modifier le statut, signaler un échec et conserver le statut après recha
   await expect(status).toHaveValue("sent");
 });
 
-test("annuler au clavier, puis confirmer une suppression avec nouvelle tentative", async ({ page }) => {
+test("annuler au clavier, puis confirmer une suppression avec nouvelle tentative", async ({ page, isMobile }) => {
   let attempts = 0;
   await page.route("**/api/projects", route => route.fulfill({ json: attempts === 2 ? [] : [draft] }));
   await page.route(`**/api/projects/${draft.id}`, route => {
@@ -125,7 +125,15 @@ test("annuler au clavier, puis confirmer une suppression avec nouvelle tentative
   await expect(actions).toBeFocused();
   await expect(remove).toBeHidden();
   await actions.click();
-  await remove.click();
+  await page.getByRole("heading", { name: "Projets" }).click();
+  await expect(remove).toBeHidden();
+  if (isMobile) {
+    await actions.tap();
+    await remove.tap();
+  } else {
+    await actions.click();
+    await remove.click();
+  }
   await expect(dialog.getByRole("button", { name: "Annuler" })).toBeFocused();
   await expect(dialog).toContainText(draft.name);
   await page.screenshot({ path: test.info().outputPath("projets-suppression.png") });

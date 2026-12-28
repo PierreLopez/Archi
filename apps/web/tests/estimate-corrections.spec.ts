@@ -131,6 +131,8 @@ test("les actions précèdent les sept lots et l’annulation rend le focus sans
   await expect(title).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Montant à modifier")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(detail).toBeFocused();
   const cancel = page.getByRole("button", { name: "Annuler" });
   await cancel.press("Enter");
   await expect(edit).toBeFocused();

@@ -125,7 +125,7 @@ test("la déconnexion masque les projets dans l’autre onglet", async ({ page, 
 test("la connexion indique à qui s’adresser avec un zoom de 200 %", async ({ page, isMobile }) => {
   await page.goto("/");
   await expect(page.getByText("Accès sur invitation uniquement.")).toBeVisible();
-  await expect(page.getByText(/Mot de passe oublié ou invitation perdue/)).toContainText("Contactez la personne qui gère les accès à Archi.");
+  await expect(page.getByText(/Mot de passe oublié ou invitation perdue/)).toContainText("Contactez votre administrateur Archi.");
   if (isMobile) {
     await page.setViewportSize({ width: 640, height: 844 });
     await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
@@ -135,4 +135,22 @@ test("la connexion indique à qui s’adresser avec un zoom de 200 %", async ({ 
     expect(box.x + box.width).toBeLessThanOrEqual(640);
     await expect(help).toBeVisible();
   }
+});
+
+test("la connexion attend que le formulaire soit prêt sur un chargement lent", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/_next\/static\/.*\.js$/, async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.route("**/api/auth/sign-in", route => route.fulfill({ status: 204 }));
+  await page.route("**/api/projects", route => route.fulfill({ json: [] }));
+  await page.goto("/", { waitUntil: "commit" });
+  const submit = page.getByRole("button", { name: "Se connecter" });
+  await expect(submit).toBeDisabled();
+  release();
+  await expect(submit).toBeEnabled();
+  await fillCredentials(page);
+  await expect(page).toHaveURL(/\/projets$/);
 });

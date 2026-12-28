@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Project } from "./project-form";
 import { useWorkspaceSnapshots } from "./workspace-snapshots";
 import { projectStatuses, type ProjectStatus } from "./project-status";
@@ -60,6 +60,7 @@ export function ProjectList({ projects, login }: {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const list = useRef<HTMLUListElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const deleteTrigger = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -80,6 +81,17 @@ export function ProjectList({ projects, login }: {
     (searchInput.current ?? createLink.current)?.focus();
     focusAfterDeletion.current = false;
   }, [projects]);
+
+  useEffect(() => {
+    function closeOutside(event: PointerEvent) {
+      if (!(event.target instanceof Node)) return;
+      for (const actions of list.current?.querySelectorAll<HTMLDetailsElement>(".project-actions[open]") ?? []) {
+        if (!actions.contains(event.target)) actions.open = false;
+      }
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
 
   function changeSearch(value: string) {
     setSearch(value);
@@ -158,7 +170,7 @@ export function ProjectList({ projects, login }: {
       <button type="button" className="secondary" onClick={() => { changeSearch(""); searchInput.current?.focus(); }}>
         Effacer la recherche
       </button>
-    </> : <ul className="project-list">
+    </> : <ul ref={list} className="project-list">
       {visible.map(project => <li className="project-list-row" key={project.id}>
         <div className="project-identity">
           <Link href={`/projets/${project.id}`}>{project.name}</Link>
@@ -178,7 +190,7 @@ export function ProjectList({ projects, login }: {
             {Object.entries(projectStatuses).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
           <details className="project-actions" onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
           }} onKeyDown={event => {
             if (event.key !== "Escape" || !event.currentTarget.open) return;
             event.preventDefault();
@@ -194,6 +206,7 @@ export function ProjectList({ projects, login }: {
                   setTarget(project);
                   setDeleteError(false);
                   dialog.current?.showModal();
+                  if (actions) actions.open = false;
                 }}>Supprimer</button>
             </div>
           </details>

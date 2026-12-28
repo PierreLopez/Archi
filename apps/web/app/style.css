@@ -11,7 +11,7 @@ body { margin: 0; }
 h1 { margin: 0; font-size: var(--font-size-title); line-height: 1.15; overflow-wrap: anywhere; }
 .auth-page { max-width: 62rem; margin: auto; padding: 2rem clamp(1rem, 5vw, 4rem); }
 .auth-page header { border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-4); }
-.auth-help { margin-top: var(--space-6); color: var(--color-text-muted); }
+.auth-help { margin-top: var(--space-6); color: var(--color-text-muted); text-wrap: pretty; }
 .auth-panel { max-width: 27rem; margin: clamp(2rem, 6vw, 5rem) auto 0; }
 form { display: grid; gap: var(--space-4); margin-top: var(--space-6); }
 label { display: grid; gap: var(--space-1); font-weight: 650; }
