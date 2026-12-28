@@ -44,6 +44,7 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   }
   await openNavigation(page);
   await expect(nav.getByRole("link")).toHaveText(["Projets", "Références", "Paramètres"]);
+  await expect(nav.locator('a > span[aria-hidden="true"]')).toHaveCount(3);
   const projects = nav.getByRole("link", { name: "Projets", exact: true });
   await expect(projects).toHaveAttribute("aria-current", "page");
   await page.screenshot({ path: test.info().outputPath("navigation-projets.png") });
@@ -65,6 +66,8 @@ test("naviguer au clavier entre les sections et identifier la section active", a
   if (mobile) await expect(toggle).toHaveText(/Menu.*Paramètres/);
   await openNavigation(page);
   await expect(nav.locator("[aria-current]")).toHaveText("Paramètres");
+  await expect(nav.getByRole("link", { name: "Paramètres", exact: true }).locator(".settings-icon")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("navigation-parametres.png") });
   await nav.getByRole("link", { name: "Projets", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Projets", exact: true })).toBeVisible();
   expect(documentRequests).toEqual(["/projets"]);
@@ -100,7 +103,7 @@ test("annuler une navigation interne et un retour conserve les modifications", a
   await page.route(`${endpoint}/overview`, route => route.fulfill({ json: project }));
   await page.route(`${endpoint}/work-criteria`, route => route.fulfill({ status: 503 }));
   await page.goto(path);
-  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
+  const returnToOverview = page.getByRole("link", { name: "Retour à l’aperçu" });
   await page.getByRole("link", { name: "Reprendre la saisie" }).click();
   await expect(page).toHaveURL(`${path}/travaux`);
   const criterion = page.getByRole("radio", { name: "Rafraîchissement" });
@@ -110,7 +113,7 @@ test("annuler une navigation interne et un retour conserve les modifications", a
     expect(dialog.message()).toContain("Des modifications ne sont pas enregistrées");
     await dialog.dismiss();
   });
-  await Promise.all([dismissWarning(), tabs.getByRole("link", { name: "Aperçu" }).click()]);
+  await Promise.all([dismissWarning(), returnToOverview.click()]);
   await expect(criterion).toBeChecked();
   await expect(page).toHaveURL(`${path}/travaux`);
 
@@ -126,7 +129,7 @@ test("annuler une navigation interne et un retour conserve les modifications", a
   await expect(page).toHaveURL(`${path}/travaux`);
   await expect(criterion).toBeVisible();
   await expect(criterion).not.toBeChecked();
-  await tabs.getByRole("link", { name: "Aperçu" }).click();
+  await returnToOverview.click();
   await expect(page).toHaveURL(path);
 });
 
@@ -166,8 +169,7 @@ test("annuler puis accepter une navigation Avant sans Navigation API", async ({ 
   await page.route(`${endpoint}/overview`, route => route.fulfill({ json: project }));
   await page.route(`${endpoint}/work-criteria`, route => route.fulfill({ status: 503 }));
   await page.goto(`${path}/travaux`);
-  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
-  await tabs.getByRole("link", { name: "Aperçu" }).click();
+  await page.getByRole("link", { name: "Retour à l’aperçu" }).click();
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
   await page.goBack();

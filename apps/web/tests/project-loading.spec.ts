@@ -236,7 +236,7 @@ test("le premier GET Projets reprend une fiche sauvegardée pendant le retour", 
   await page.getByLabel("Nom du projet").fill(renamed);
   await expect.poll(() => started).toBe(true);
   page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("link", { name: "Retour aux projets" }).click();
+  await openSection(page, "Projets");
   await expect.poll(() => listed).toBe(true);
   try {
     const saved = page.waitForResponse(item =>

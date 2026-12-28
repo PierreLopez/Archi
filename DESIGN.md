@@ -15,7 +15,7 @@ Les images guident la composition et la hiérarchie. Les critères fonctionnels 
 
 La navigation principale donne accès à Projets, Références et Paramètres. Projets s’ouvre après connexion. L’entrée Estimations des maquettes est intégrée à la fiche de chaque projet.
 
-La fiche affiche le retour à la liste et les onglets Aperçu, Estimation et Historique. L’aperçu s’ouvre par défaut et présente le résultat enregistré. Le menu s’ouvre et se ferme sur petit écran. Son bouton indique la section active lorsque le menu est fermé.
+En consultation, la fiche affiche le retour à la liste et les onglets Aperçu, Estimation et Historique. L’aperçu s’ouvre par défaut et présente le résultat enregistré. Pendant la saisie, l’en-tête du projet accompagne le parcours par étapes avec un retour à l’aperçu. Le menu s’ouvre et se ferme sur petit écran. Son bouton indique la section active lorsque le menu est fermé.
 
 ## Principes
 

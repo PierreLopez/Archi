@@ -689,9 +689,11 @@ def project_version(project_id: UUID, version_id: int, token: UserToken):
     row = rows[0]
     result = row["result"]
     fees = result.get("fees") or {}
+    lots = result.get("lots", [])
     return private_json(version_summary(row) | {
         "fees_ht": fees.get("amount_ht"), "fee_pending": fees.get("decision_required", False),
-        "lots": [{key: lot[key] for key in ("key", "name", "amount_ht")} for lot in result.get("lots", [])],
+        "lots": [{key: lot[key] for key in ("key", "name", "amount_ht")} for lot in lots],
+        "lots_allocated": bool(lots or (result.get("lot_plan_initialized") and not Decimal(result["budget_ht"]))),
         "area_m2": str(inputs_used(row).area_m2),
     })
 

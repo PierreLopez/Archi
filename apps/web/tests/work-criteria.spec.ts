@@ -26,7 +26,8 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
   await expect(steps.locator('[aria-current="step"]')).toContainText("Travaux");
   await expect(steps.getByText("Lots", { exact: true }).locator("..")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("button", { name: "Voir l’estimation" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Estimer maintenant" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Détailler les lots" })).toBeDisabled();
   await expect(steps.getByRole("link", { name: "Estimation" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("radio", { name: "Rénovation complète" }).check();
@@ -38,14 +39,18 @@ test("choix uniques, sauvegarde automatique et reprise du brouillon", async ({ p
   await page.getByRole("radio", { name: "Rénovation partielle" }).check();
   await expect(page.getByRole("radio", { name: "Rénovation complète" })).not.toBeChecked();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");
-  await page.screenshot({ path: test.info().outputPath("travaux.png") });
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("travaux.png") });
   await page.reload();
   await expect(page.getByRole("radio", { name: "Rénovation partielle" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Premium" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Moyen" })).toBeChecked();
   await page.route(`${endpoint}/initial-estimate`, (route) =>
     route.fulfill({ status: 409, json: { detail: { code: "criteria_missing" } } }));
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await page.getByRole("button", { name: "Détailler les lots" }).click();
+  await expect(page).toHaveURL(/\/lots$/);
+  await expect(page.getByRole("heading", { name: "Lots concernés" })).toBeVisible();
+  await page.goto(`${projectPath}/travaux`);
+  await page.getByRole("button", { name: "Estimer maintenant" }).click();
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.getByRole("heading", { name: "Estimation du projet", level: 2 })).toBeVisible();
 });
@@ -107,7 +112,7 @@ test("le layout reprend un choix confirmé après avoir quitté les travaux", as
   const inFlight = new Promise<void>(resolve => { release = resolve; });
   let calls = 0;
   await page.route(endpoint, route => route.fulfill({ json: { ...project, estimate: blank } }));
-  await page.route(`${endpoint}/versions`, route => route.fulfill({ json: { versions: [], current: null, initial: null, before: null } }));
+  await page.route(`${endpoint}/overview`, route => route.fulfill({ json: { ...project, estimate: blank } }));
   await page.route(`${endpoint}/work-criteria`, async route => {
     calls++;
     expect(route.request().postDataJSON()).toEqual({ finish_level: "economy" });
@@ -121,8 +126,8 @@ test("le layout reprend un choix confirmé après avoir quitté les travaux", as
   await expect.poll(() => calls).toBe(1);
   await second.check();
   page.once("dialog", dialog => dialog.accept());
-  await page.getByRole("link", { name: "Historique", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
+  await page.getByRole("link", { name: "Retour à l’aperçu" }).click();
+  await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
 
   await page.goBack();
   await expect(first).toBeVisible();
@@ -140,7 +145,7 @@ test("une ancienne sauvegarde ne désactive pas la protection de la nouvelle sai
   const second = new Promise<void>(resolve => { releaseSecond = resolve; });
   let calls = 0;
   await page.route(endpoint, route => route.fulfill({ json: { ...project, estimate: blank } }));
-  await page.route(`${endpoint}/versions`, route => route.fulfill({ json: { versions: [], current: null, initial: null, before: null } }));
+  await page.route(`${endpoint}/overview`, route => route.fulfill({ json: { ...project, estimate: blank } }));
   await page.route(`${endpoint}/work-criteria`, async route => {
     const data = route.request().postDataJSON();
     calls++;
@@ -151,10 +156,10 @@ test("une ancienne sauvegarde ne désactive pas la protection de la nouvelle sai
   await page.goto(`${projectPath}/travaux`);
   await page.getByRole("radio", { name: "Économique" }).check();
   await expect.poll(() => calls).toBe(1);
-  const historyTab = page.getByRole("link", { name: "Historique", exact: true });
+  const returnToOverview = page.getByRole("link", { name: "Retour à l’aperçu" });
   page.once("dialog", dialog => dialog.accept());
-  await historyTab.click();
-  await expect(page.getByRole("heading", { name: "Historique des estimations" })).toBeVisible();
+  await returnToOverview.click();
+  await expect(page.getByRole("heading", { name: "Estimation à compléter" })).toBeVisible();
 
   await page.goBack();
   const choice = page.getByRole("radio", { name: "Standard" });
@@ -170,7 +175,7 @@ test("une ancienne sauvegarde ne désactive pas la protection de la nouvelle sai
     expect(dialog.message()).toContain("Des modifications ne sont pas enregistrées");
     await dialog.dismiss();
   });
-  await Promise.all([warning, historyTab.click()]);
+  await Promise.all([warning, returnToOverview.click()]);
   await expect(choice).toBeChecked();
   releaseSecond();
   await expect(page.getByRole("status")).toHaveText("Critères enregistrés.");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { announceSessionChange, observeSessionChanges } from "./session";
@@ -14,6 +14,7 @@ import { EstimateSteps } from "./estimate-steps";
 import { ReferenceLibrary, referencePath, type ReferenceView } from "./reference-library";
 import { WorkspaceNavigation } from "./workspace-navigation";
 import { useNavigationGuard } from "./navigation-guard";
+import type { LotDeparture } from "./work-lots";
 
 const projectViews: Record<string, ProjectView> = {
   informations: "information", travaux: "work", lots: "lots", estimation: "estimate", historique: "history",
@@ -35,26 +36,61 @@ export function Workspace({ projectId, children, create = false, references, set
   const [error, setError] = useState<LoadError>();
   const [busy, setBusy] = useState(false);
   const [dirtyPath, setDirtyPath] = useState<string>();
+  const [lotDeparture, setLotDeparture] = useState<LotDeparture>();
+  const [lotAccess, setLotAccess] = useState<"checking" | "unavailable" | "expired" | "denied">();
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   const [revision, retry] = useState(0);
   const activePath = useRef(pathname);
+  const unsavedNow = useRef(false);
+  const lotAccessRequest = useRef<AbortController | null>(null);
   const unsaved = dirtyPath === pathname;
   useLayoutEffect(() => {
     activePath.current = pathname;
+    unsavedNow.current = false;
+    setLotDeparture(undefined);
     setDirtyPath(current => current === pathname ? current : undefined);
   }, [pathname]);
   const setUnsaved = useCallback((dirty: boolean) => {
-    if (activePath.current === pathname) setDirtyPath(dirty ? pathname : undefined);
+    if (activePath.current !== pathname) return;
+    unsavedNow.current = dirty;
+    setDirtyPath(dirty ? pathname : undefined);
   }, [pathname]);
   const confirmNavigation = useNavigationGuard(unsaved);
   const overview = Boolean(projectId && projectView === "overview");
   const referencesOpen = Boolean(references);
   const standalone = referencesOpen || settings;
-  const endpoint = standalone || busy ? null : !projectId ? "/api/projects"
+  const wide = !create && (!projectId || overview || projectView === "estimate" || projectView === "history");
+  const endpoint = standalone || busy || lotAccess ? null : !projectId ? "/api/projects"
     : overview ? `/api/projects/${projectId}/overview` : project ? null : `/api/projects/${projectId}`;
   const loadError = error?.endpoint === endpoint ? error : undefined;
   const login = settings ? "/?next=%2Fparametres" : references ? `/?next=${encodeURIComponent(referencePath(references))}` : projectId ? `/?next=${encodeURIComponent(`/projets/${projectId}${projectPaths[projectView]}`)}`
     : create ? "/?next=%2Fprojets%2Fnouveau" : "/";
+
+  const verifyLotAccess = useCallback(async () => {
+    if (!projectId) return;
+    lotAccessRequest.current?.abort();
+    const controller = new AbortController();
+    lotAccessRequest.current = controller;
+    setLotDeparture(undefined);
+    setLotAccess("checking");
+    try {
+      const response = await fetch(`/api/projects/${projectId}`, { signal: controller.signal, cache: "no-store" });
+      if (controller.signal.aborted) return;
+      if (response.status === 401 || response.status === 403 || response.status === 404) {
+        setProject(undefined);
+        setOverviewReady(false);
+        setUnsaved(false);
+        setLotAccess(response.status === 401 ? "expired" : "denied");
+      } else {
+        setLotAccess(response.ok ? undefined : "unavailable");
+      }
+    } catch {
+      if (!controller.signal.aborted) setLotAccess("unavailable");
+    }
+  }, [projectId, setUnsaved]);
+
+  // The verification protects every screen in the shared project layout.
+  useEffect(() => () => lotAccessRequest.current?.abort(), [projectId]);
 
   useEffect(() => {
     if (!endpoint) return;
@@ -113,16 +149,18 @@ export function Workspace({ projectId, children, create = false, references, set
         window.location.reload();
       }
     }
-    const stopObserving = observeSessionChanges(() => window.location.reload());
+    const stopObserving = observeSessionChanges(() => {
+      if (projectView === "lots" && unsavedNow.current) void verifyLotAccess();
+      else window.location.reload();
+    });
     window.addEventListener("pageshow", restore);
     return () => {
       stopObserving();
       window.removeEventListener("pageshow", restore);
     };
-  }, [clear]);
+  }, [clear, projectView, verifyLotAccess]);
 
   async function signOut() {
-    if (unsaved && !window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) return;
     setBusy(true);
     try {
       const result = await fetch("/api/auth/sign-out", { method: "POST" });
@@ -137,7 +175,27 @@ export function Workspace({ projectId, children, create = false, references, set
     }
   }
 
-  const loading = !standalone && !loadError && (projectId ? !project || (overview && !overviewReady) : create ? !createReady : !projects);
+  function requestSignOut() {
+    if (unsavedNow.current && projectView === "lots" && !lotAccess) {
+      setLotDeparture({ leave: () => { void signOut(); } });
+    } else if (!unsavedNow.current || window.confirm("Des modifications ne sont pas enregistrées. Voulez-vous vous déconnecter quand même ?")) {
+      void signOut();
+    }
+  }
+
+  function protectLotNavigation(event: MouseEvent<HTMLDivElement>) {
+    if (!unsavedNow.current || projectView !== "lots" || lotAccess || event.defaultPrevented
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href]");
+    if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+    const destination = new URL(link.href);
+    if (destination.origin !== window.location.origin || destination.pathname === pathname) return;
+    event.preventDefault();
+    const href = destination.pathname + destination.search + destination.hash;
+    setLotDeparture({ href, leave: () => router.push(href) });
+  }
+
+  const loading = !standalone && !loadError && !lotAccess && (projectId ? !project || (overview && !overviewReady) : create ? !createReady : !projects);
   const projectListView = !standalone && !projectId && !create;
   const hasOverview = overview && overviewReady;
   const feedback = <>
@@ -149,11 +207,11 @@ export function Workspace({ projectId, children, create = false, references, set
     </>}
   </>;
 
-  return <div className="workspace">
+  return <div className="workspace" onClickCapture={protectLotNavigation}>
     <WorkspaceNavigation section={settings ? "settings" : referencesOpen ? "references" : "projects"}
-      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={signOut}
+      atRoot={!projectId && !create && (!references || references.view === "list")} signingOut={busy} onSignOut={requestSignOut}
       confirmNavigation={confirmNavigation} />
-    <main className="work-content">
+    <main className="work-content" data-layout={standalone ? undefined : wide ? "wide" : "project"}>
       {references && <ReferenceLibrary view={references} login={login} onDirtyChange={setUnsaved} confirmNavigation={confirmNavigation} />}
       {settings && <EstimateSettings login={login} onDirtyChange={setUnsaved} />}
       {projectListView && <h1>Projets</h1>}
@@ -166,8 +224,22 @@ export function Workspace({ projectId, children, create = false, references, set
               onSaved={saved => router.replace(`/projets/${saved.id}/travaux`)} />
           </div>}
       {projectListView && projects && <ProjectList projects={projects} login={login} />}
+      {lotAccess === "checking" && <p role="status">Vérification de l’accès au projet…</p>}
+      {lotAccess === "unavailable" && <>
+        <p role="alert">Impossible de vérifier l’accès au projet.</p>
+        <button type="button" className="secondary" onClick={() => { void verifyLotAccess(); }}>Réessayer</button>
+      </>}
+      {lotAccess === "expired" && <>
+        <p role="alert">Votre session a expiré.</p>
+        <p><Link href={login}>Se reconnecter</Link></p>
+      </>}
+      {lotAccess === "denied" && <>
+        <p role="alert">Projet introuvable.</p>
+        <p><Link href="/projets">← Retour aux projets</Link></p>
+      </>}
       {project && <ProjectDetail project={project} view={projectView} login={login}
         saving={unsaved} onDirtyChange={setUnsaved} confirmNavigation={confirmNavigation}
+        lotDeparture={lotDeparture} lotAccessPending={Boolean(lotAccess)} onCancelLotDeparture={() => setLotDeparture(undefined)}
         onSaved={saved => {
           setProject(current => current ? { ...current, ...saved } : current);
           updateProjectList(rows => rows?.map(row => {
@@ -178,7 +250,7 @@ export function Workspace({ projectId, children, create = false, references, set
         }}
         onCriteriaSaved={criteria => setProject(current => current?.estimate
           ? { ...current, estimate: { ...current.estimate, ...criteria } } : current)}>
-        {(!loading && !loadError || hasOverview) && children}
+        {(!lotAccess || projectView === "lots") && (!loading && !loadError || hasOverview) && children}
         {(loading || loadError) && feedback}
       </ProjectDetail>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}

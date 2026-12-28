@@ -96,6 +96,8 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
   useAutosave(() => { void save(); }, status === "pending", values,
     status === "pending" || status === "saving" || status === "error" || status === "expired");
 
+  const canContinue = fields.every(({ key }) => values[key]) && ["idle", "saved"].includes(status);
+
   return <div ref={form} className="criteria-form">
     {fields.map((field) => <fieldset className="property-options" data-criterion={field.key} key={field.key}>
       <legend>{field.name}</legend>
@@ -120,9 +122,13 @@ export function WorkCriteriaForm({ projectId, initial, login, onDirtyChange, onS
       <button type="button" className="secondary" onClick={() => { void save(); }}>Réessayer</button>
     </>}
     <div className="flow-actions">
-      <button type="button" disabled={!fields.every(({ key }) => values[key]) || !["idle", "saved"].includes(status)}
+      <button type="button" className="secondary" disabled={!canContinue}
+        onClick={() => router.push(`/projets/${projectId}/lots`)}>
+        Détailler les lots
+      </button>
+      <button type="button" disabled={!canContinue}
         onClick={() => router.push(`/projets/${projectId}/estimation`)}>
-        Voir l’estimation <span aria-hidden="true">→</span>
+        Estimer maintenant <span aria-hidden="true">→</span>
       </button>
     </div>
   </div>;

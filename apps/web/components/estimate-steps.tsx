@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ConfirmNavigation } from "./navigation-guard";
 
-type Step = "project" | "work" | "lots" | "estimate";
+type Step = "project" | "work" | "lots";
 
 const steps = [
   { key: "project", label: "Projet", suffix: "/informations" },

@@ -53,7 +53,7 @@ test("personnaliser la TVA des travaux par lot et par poste", async ({ page }) =
   await lot.getByRole("combobox", { name: "TVA · Installation", exact: true }).selectOption("0.055");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ fullPage: true, path: test.info().outputPath("tva-lot.png") });
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await page.getByRole("button", { name: "Enregistrer et voir l’estimation" }).click();
   await expect(page).toHaveURL(/\/estimation$/);
   await expect(page.getByText(/3\s*455,00/)).toBeVisible();
   await page.getByText("Détail de la TVA").click();
@@ -116,8 +116,14 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await item.getByLabel("Unité", { exact: true }).fill("u");
   await item.getByLabel("Prix unitaire HT").fill("250");
   await page.screenshot({ fullPage: true, path: test.info().outputPath("postes.png") });
-  await page.locator("summary").filter({ hasText: "Plomberie" }).click();
-  await page.getByRole("button", { name: "Retirer le lot Plomberie" }).click();
+  const plumbing = page.getByRole("checkbox", { name: "Inclure le lot Plomberie" });
+  await expect(plumbing).toBeChecked();
+  await plumbing.uncheck();
+  await expect(page.getByText("Exclu", { exact: true })).toBeVisible();
+  await expect(page.locator(".lot-budget")).toContainText(/750,00/);
+  await plumbing.check();
+  await expect(page.locator(".lot-budget")).toContainText(/2\s750,00/);
+  await plumbing.uncheck();
   await page.getByRole("button", { name: "Ajouter un lot" }).click();
   await page.getByLabel("Nom du lot").fill("Échafaudage");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
@@ -127,7 +133,7 @@ test("affiner, saisir des postes, ajouter et retirer un lot, réessayer puis ret
   await page.getByText("Ajouter un motif", { exact: true }).click();
   await page.getByLabel("Motif de la correction").fill("Détail après visite");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await page.getByRole("button", { name: "Voir l’estimation" }).click();
+  await page.getByRole("button", { name: "Enregistrer et voir l’estimation" }).click();
   await expect(page.getByText(/Version non confirmée/)).toBeVisible();
   await expect(page.getByLabel("Motif de la correction")).toHaveValue("Détail après visite");
   await page.getByRole("button", { name: "Réessayer l’enregistrement" }).click();
@@ -193,7 +199,7 @@ test("une répartition conflictuelle demande un changement avant validation", as
   await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: { ...plan, lot_conflict: "references_exceed_budget" } }));
   await page.goto(`${path}/lots`);
   await expect(page.getByText(/Les coûts des références dépassent le budget/)).toBeVisible();
-  const next = page.getByRole("button", { name: "Voir l’estimation" });
+  const next = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
   await expect(next).toBeDisabled();
   await page.locator("summary").filter({ hasText: "Électricité" }).click();
   await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
@@ -230,7 +236,7 @@ for (const sameLot of [false, true]) {
     await page.goto(`${path}/lots`);
     await page.locator("summary").filter({ hasText: "Électricité" }).click();
     await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("500");
-    const submit = page.getByRole("button", { name: "Voir l’estimation" });
+    const submit = page.getByRole("button", { name: "Enregistrer et voir l’estimation" });
     await submit.click();
     await page.getByRole("button", { name: "Reprendre ma saisie sur la version actuelle" }).click();
     if (sameLot) {
@@ -245,3 +251,200 @@ for (const sameLot of [false, true]) {
     expect(saved).toBe(true);
   });
 }
+
+test("quitter les lots demande un choix et attend la confirmation de la sauvegarde", async ({ page }) => {
+  let newAmount = "1000.00";
+  let attempts = 0;
+  let firstRequest: unknown;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/overview`, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    const { lot_sheet } = route.request().postDataJSON();
+    if (lot_sheet) {
+      expect(lot_sheet.lots[0].amount_ht).toBe("850");
+      attempts++;
+      if (attempts === 1) {
+        firstRequest = lot_sheet;
+        return route.fulfill({ status: 503 });
+      }
+      expect(lot_sheet).toEqual(firstRequest);
+      newAmount = "850.00";
+    }
+    return route.fulfill({ json: {
+      ...plan, lot_plan_initialized: true, lot_options: [{ ...sheet[0], amount_ht: newAmount }, sheet[1]],
+      budget_ht: newAmount === "850.00" ? "2850.00" : plan.budget_ht,
+    } });
+  });
+  const edit = async () => {
+    await page.goto(`${path}/lots`);
+    await page.locator("summary").filter({ hasText: "Électricité" }).click();
+    return page.getByRole("spinbutton", { name: "Montant du lot HT" });
+  };
+  const price = await edit();
+  const estimateStep = page.getByRole("navigation", { name: "Étapes du brouillon" })
+    .getByRole("link", { name: "Estimation", exact: true });
+  const tabs = page.getByRole("navigation", { name: "Navigation du projet" });
+  await expect(tabs).toHaveCount(0);
+  const dialog = page.getByRole("dialog", { name: "Modifications des lots" });
+  await price.fill("850");
+  await estimateStep.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Rester sur les lots" })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath("lots-protection.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(estimateStep).toBeFocused();
+  await expect(price).toHaveValue("850");
+  await estimateStep.click();
+  await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  await expect(page.getByText(/Version non confirmée/)).toBeVisible();
+  await expect(page).toHaveURL(/\/lots$/);
+  await expect(price).toHaveValue("850");
+  await estimateStep.click();
+  await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
+
+  const savedPrice = await edit();
+  await expect(savedPrice).toHaveValue("850.00");
+  await savedPrice.fill("900");
+  await page.getByRole("link", { name: "Retour à l’aperçu" }).click();
+  await dialog.getByRole("button", { name: "Quitter sans enregistrer" }).click();
+  await expect(page).toHaveURL(path);
+  await tabs.getByRole("link", { name: "Estimation", exact: true }).click();
+  await expect(page).toHaveURL(/\/estimation$/);
+  await expect(page.locator(".estimate-total")).toContainText(/2\s850,00/);
+  expect(attempts).toBe(2);
+});
+
+test("un ajout inachevé reste sur la page et Entrée ajoute le lot à la saisie", async ({ page }) => {
+  let baseRequests = 0;
+  await page.route(api, route => route.fulfill({ json: project }));
+  await page.route(`${api}/initial-estimate`, route => {
+    baseRequests++;
+    expect(route.request().postDataJSON()).toEqual({});
+    return route.fulfill({ json: plan });
+  });
+  await page.goto(`${path}/lots`);
+  await page.getByRole("button", { name: "Ajouter un lot" }).click();
+  const field = page.getByRole("textbox", { name: "Nom du lot" }).or(page.getByRole("combobox", { name: "Nom du lot" }));
+  await field.fill("Serrurerie");
+  await page.getByRole("navigation", { name: "Étapes du brouillon" }).getByRole("link", { name: "Estimation", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Modifications des lots" });
+  await expect(dialog.getByText(/Ajoutez le lot en cours/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Enregistrer et quitter" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Rester sur les lots" }).click();
+  await expect(field).toHaveValue("Serrurerie");
+  await field.press("Enter");
+  await expect(page.getByRole("checkbox", { name: "Inclure le lot Serrurerie" })).toBeChecked();
+  await expect(page).toHaveURL(/\/lots$/);
+  expect(baseRequests).toBe(1);
+});
+
+for (const { status, temporaryError, title } of [
+  { status: 200, temporaryError: false, title: "la reconnexion conserve le lot et sa clé de sauvegarde" },
+  { status: 200, temporaryError: true, title: "une vérification indisponible masque le projet puis restitue le brouillon" },
+  { status: 404, temporaryError: true, title: "un autre compte ne retrouve pas les lots après une vérification indisponible" },
+  { status: 401, temporaryError: false, title: "une session refusée pendant la vérification masque le brouillon" },
+]) {
+  test(title, async ({ page, context }) => {
+    const submissions: unknown[] = [];
+    let signedIn = false;
+    let accessChecks = 0;
+    await context.route(api, route => signedIn && status !== 200
+      ? route.fulfill({ status }) : route.fulfill({ json: project }));
+    await page.route(api, route => {
+      if (!signedIn) return route.fulfill({ json: project });
+      accessChecks++;
+      if (temporaryError && accessChecks === 1) return route.fulfill({ status: 503 });
+      return status === 200 ? route.fulfill({ json: project }) : route.fulfill({ status });
+    });
+    await context.route("**/api/auth/sign-in", route => {
+      signedIn = true;
+      return route.fulfill({ status: 204 });
+    });
+    await context.route(`${api}/initial-estimate`, route => {
+      const { lot_sheet } = route.request().postDataJSON();
+      if (lot_sheet) {
+        submissions.push(lot_sheet);
+        if (!signedIn) return route.fulfill({ status: 401 });
+      }
+      return route.fulfill({ json: plan });
+    });
+    await page.goto(`${path}/lots`);
+    await page.locator("summary").filter({ hasText: "Électricité" }).click();
+    const price = page.getByRole("spinbutton", { name: "Montant du lot HT" });
+    await price.fill("850");
+    await page.getByRole("button", { name: "Enregistrer et voir l’estimation" }).click();
+    const reconnect = page.getByRole("link", { name: "Se reconnecter dans un autre onglet" });
+    await expect(reconnect).toHaveAttribute("target", "_blank");
+    await expect(price).toHaveValue("850");
+    const popupOpened = page.waitForEvent("popup");
+    await reconnect.click();
+    const popup = await popupOpened;
+    await popup.getByLabel("Adresse e-mail").fill("architecte@example.test");
+    await popup.getByLabel("Mot de passe").fill("test-seulement");
+    const verification = page.waitForResponse(response => response.url().endsWith(`/api/projects/${projectId}`));
+    const dialogs: string[] = [];
+    page.on("dialog", async dialog => {
+      dialogs.push(dialog.type());
+      await dialog.accept();
+    });
+    await popup.getByRole("button", { name: "Se connecter" }).click();
+    expect((await verification).status()).toBe(temporaryError ? 503 : status);
+    if (temporaryError) {
+      await expect(page.getByRole("main").getByRole("alert")).toHaveText("Impossible de vérifier l’accès au projet.");
+      await expect(page.getByRole("heading", { name: project.name })).toHaveCount(0);
+      await expect(price).toHaveCount(0);
+      await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+    }
+    if (status === 200) {
+      await expect(price).toHaveValue("850");
+      await page.getByRole("button", { name: "Réessayer l’enregistrement" }).click();
+      await expect(page).toHaveURL(/\/estimation$/);
+      expect(submissions).toHaveLength(2);
+      expect(submissions[1]).toEqual(submissions[0]);
+    } else {
+      await expect(page.getByRole("main").getByRole("alert"))
+        .toHaveText(status === 404 ? "Projet introuvable." : "Votre session a expiré.");
+      if (status === 401) await expect(page.getByRole("link", { name: "Se reconnecter", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: project.name })).toHaveCount(0);
+      await expect(price).toHaveCount(0);
+      expect(submissions).toHaveLength(1);
+    }
+    expect(dialogs).toEqual([]);
+  });
+}
+
+test("le retour navigateur garde le projet masqué tant que le nouvel accès est incertain", async ({ page }) => {
+  let answer = 200;
+  await page.route(api, route => answer === 200 ? route.fulfill({ json: project }) : route.fulfill({ status: answer }));
+  await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: plan }));
+  const projectName = page.getByRole("heading", { name: project.name, exact: true });
+  const workTitle = page.getByRole("heading", { name: "Décrire les travaux" });
+  await page.goto(`${path}/travaux`);
+  await expect(workTitle).toBeVisible();
+  await page.getByRole("navigation", { name: "Étapes du brouillon" }).getByRole("link", { name: "Lots" }).click();
+  await page.locator("summary").filter({ hasText: "Électricité" }).click();
+  await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("850");
+
+  answer = 503;
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+    key: "archi:session-change", newValue: "autre-session-de-test",
+  })));
+  const accessAlert = page.getByRole("main").getByRole("alert");
+  await expect(accessAlert).toHaveText("Impossible de vérifier l’accès au projet.");
+  await expect(projectName).toHaveCount(0);
+
+  page.once("dialog", dialog => dialog.accept());
+  await page.goBack();
+  await expect(page).toHaveURL(/\/travaux$/);
+  await expect(projectName).toHaveCount(0);
+  await expect(workTitle).toHaveCount(0);
+  await expect(accessAlert).toHaveText("Impossible de vérifier l’accès au projet.");
+
+  answer = 404;
+  await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+  await expect(accessAlert).toHaveText("Projet introuvable.");
+  await expect(projectName).toHaveCount(0);
+  await expect(workTitle).toHaveCount(0);
+});

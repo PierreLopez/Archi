@@ -20,9 +20,9 @@ Les images présentent des données illustratives. Utiliser les choix et les cal
 ## Composition
 
 - Sur ordinateur, navigation latérale compacte avec les liens Projets, Références et Paramètres. Le fond terre cuite clair et le soulignement identifient la section active.
-- Après connexion, Projets s’ouvre par défaut. Depuis un projet, le retour à la liste conserve la recherche dans l’onglet. Les estimations s’ouvrent dans le projet via Aperçu, Estimation et Historique. Les onglets reprennent les contrôles de la maquette des règles d’estimation.
+- Après connexion, Projets s’ouvre par défaut. Depuis un projet, le retour à la liste conserve la recherche dans l’onglet. En consultation, les onglets Aperçu, Estimation et Historique reprennent les contrôles de la maquette des règles d’estimation. Les écrans de saisie affichent la progression et un lien de retour à l’aperçu.
 - Afficher la progression du formulaire en haut, avec étapes terminées, active et à venir. Permettre le retour aux étapes précédentes en conservant la saisie.
-- Garder une largeur de lecture confortable et aligner les champs et tableaux sur une grille commune.
+- Garder une largeur de lecture confortable pour les formulaires. Donner plus de largeur à la liste des projets, au résultat et à l’historique quand l’écran le permet. Aligner les champs et tableaux sur une grille commune.
 - Sur petit écran, afficher un bouton de menu qui indique la section active. Tab parcourt les liens du menu ouvert. Échap le ferme et rend le focus au bouton. Permettre aux cartes de revenir à la ligne et rendre les tableaux utilisables avec défilement local si nécessaire. Éviter le défilement horizontal de la page entière.
 - Réserver les traits de grille architecturale à un décor discret, masqué aux lecteurs d’écran.
 - Le brouillon affiche les quatre repères de la maquette. La création mène à Travaux, puis les critères sauvegardés permettent d’ouvrir l’estimation. Le repère Lots s’ouvre une fois les critères sauvegardés. Depuis le résultat, « Affiner par lot » revient au même projet. Chaque lot se replie et présente soit un montant global, soit ses postes détaillés. Le total HT reste visible sous la liste.

@@ -50,10 +50,12 @@ test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à 
   await search.fill("verriere");
   await page.getByRole("link", { name: project.name, exact: true }).click();
   const nav = page.getByRole("navigation", { name: "Navigation du projet" });
+  const steps = page.getByRole("navigation", { name: "Étapes du brouillon" });
   const active = page.locator("main nav.project-tabs [aria-current]");
   const title = page.getByRole("heading", { name: project.name, level: 1 });
   await expect(title).toBeVisible();
   await expect(active).toHaveText("Aperçu");
+  await expect(steps).toHaveCount(0);
   await expect(page.getByText(project.address)).toBeVisible();
   await expect(page.getByText("80,25 m²")).toBeVisible();
   await expect(page.getByText("Acceptée", { exact: true })).toBeVisible();
@@ -69,13 +71,23 @@ test("ouvrir l’aperçu en lecture seule et accéder à l’estimation puis à 
 
   await page.getByRole("link", { name: "Modifier l’estimation" }).click();
   await expect(active).toHaveText("Estimation");
+  await expect(steps).toHaveCount(0);
   await expect(title).toBeVisible();
   await expect(page.getByRole("link", { name: "Affiner par lot" })).toHaveAttribute("href", `${path}/lots`);
+  expect(calculations).toBe(1);
+  await page.screenshot({ fullPage: true, path: test.info().outputPath("projet-estimation.png") });
+  await page.getByRole("link", { name: "Modifier les travaux" }).click();
+  await expect(page).toHaveURL(`${path}/travaux`);
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Travaux/);
+  await expect(nav).toHaveCount(0);
+  await page.getByRole("link", { name: "Retour à l’aperçu" }).click();
+  await expect(active).toHaveText("Aperçu");
   expect(calculations).toBe(1);
   const historyTab = nav.getByRole("link", { name: "Historique", exact: true });
   await historyTab.focus();
   await page.keyboard.press("Enter");
   await expect(active).toHaveText("Historique");
+  await expect(steps).toHaveCount(0);
   await expect(title).toBeVisible();
   const versions = page.getByRole("region", { name: "Versions enregistrées" });
   await expect(versions.getByText("Version courante")).toBeVisible();
@@ -99,8 +111,9 @@ test("reprendre la saisie d’un brouillon sans lancer le calcul depuis l’aper
   await page.getByRole("link", { name: "Reprendre la saisie" }).click();
   await expect(page).toHaveURL(`${path}/travaux`);
   await expect(page.getByRole("heading", { name: "Décrire les travaux" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Navigation du projet" })
-    .getByRole("link", { name: "Estimation", exact: true })).toHaveAttribute("aria-current", "location");
+  await expect(page.getByRole("navigation", { name: "Navigation du projet" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Étapes du brouillon" })
+    .locator('[aria-current="step"]')).toHaveText(/Travaux/);
 });
 
 test("réessayer un chargement et masquer les données du projet après un refus d’accès", async ({ page }) => {

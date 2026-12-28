@@ -42,6 +42,47 @@ const vatPercentage = (rate: string) => (Number(rate) * 100).toFixed(4).replace(
 const pct = (value: string) => percentage.format(Number(value));
 const sources = { final: "Coût final", quotes: "Devis artisans", retained: "Estimation retenue" };
 
+function priceOrigin({ source, rule_source, comparables, grid_weight, comparable_weight }: EstimateResult) {
+  if (source === "manual") return "Tarif manuel";
+  const grid = rule_source === "personal" ? "Grille personnalisée" : "Grille par défaut";
+  if (source === "grid") return `${grid} · Aucun comparable`;
+  const count = comparables.length;
+  const contributions = [];
+  if (Number(grid_weight) > 0) contributions.push(`${grid} à ${pct(grid_weight)}`);
+  if (Number(comparable_weight) > 0) {
+    contributions.push(`${count} ${count === 1 ? "chantier comparable" : "chantiers comparables"} à ${pct(comparable_weight)}`);
+  }
+  return contributions.join(" · ");
+}
+
+function scenarioAmount(budget: string, variation: number) {
+  const [whole, fraction = ""] = budget.split(".");
+  const cents = BigInt(whole + fraction.padEnd(2, "0"));
+  const scenario = (cents * BigInt(100 + variation) + BigInt(50)) / BigInt(100);
+  const digits = scenario.toString().padStart(3, "0");
+  return amount(`${digits.slice(0, -2)}.${digits.slice(-2)}`);
+}
+
+function BudgetRange({ budget }: { budget: string }) {
+  const [variation, setVariation] = useState("10");
+  const valid = /^\d{1,3}$/.test(variation) && Number(variation) <= 100;
+  return <details className="estimate-sources budget-range">
+    <summary>Fourchette indicative HT</summary>
+    <div className="budget-range-body">
+      <label>Marge autour du budget HT (%)
+        <input type="number" inputMode="numeric" min="0" max="100" step="1" value={variation}
+          aria-invalid={!valid || undefined} aria-describedby="range-description"
+          onChange={event => setVariation(event.target.value)} />
+      </label>
+      <p id="range-description" className="source-note">La marge simule une variation du budget affiché.</p>
+      {valid ? <dl aria-live="polite">
+        <div><dt>Scénario bas</dt><dd>{scenarioAmount(budget, -Number(variation))}</dd></div>
+        <div><dt>Scénario haut</dt><dd>{scenarioAmount(budget, Number(variation))}</dd></div>
+      </dl> : <p role="status">Saisissez un pourcentage entier entre 0 et 100.</p>}
+    </div>
+  </details>;
+}
+
 type OpenReference = (id: string, link: HTMLAnchorElement) => void;
 
 function ComparableRows({ items, onReference }: { items: Comparable[]; onReference: OpenReference }) {
@@ -115,8 +156,9 @@ const shortMissions = {
   full: "Mission complète",
 };
 
-export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, initialResult, confirmNavigation }: {
+export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, canEditWork, initialResult, confirmNavigation }: {
   projectId: string; projectArea?: string | number; login: string; onDirtyChange: (dirty: boolean) => void;
+  canEditWork: boolean;
   initialResult?: EstimateResult;
   confirmNavigation: ConfirmNavigation;
 }) {
@@ -238,8 +280,12 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
   const retryCorrection = genericError && lastOptions.current.correction;
 
   return <section className="estimate-panel" aria-labelledby="estimate-title">
-    <h2 id="estimate-title">Estimation du projet</h2>
-    <p className="flow-caption">Étape 4 sur 4 · {result?.adjusted && result.version ?
+    <div className="estimate-heading">
+      <h2 id="estimate-title">Estimation du projet</h2>
+      {canEditWork && !correcting && error !== "criteria_missing" &&
+        <Link href={`/projets/${projectId}/travaux`} onNavigate={confirmNavigation}>Modifier les travaux</Link>}
+    </div>
+    <p className="flow-caption">{result?.adjusted && result.version ?
       <>Version du <time dateTime={result.version.created_at}>{dateFR.format(new Date(result.version.created_at))}</time></>
       : "Résultat provisoire"}</p>
     {busy && <p role="status">Calcul de l’estimation…</p>}
@@ -263,6 +309,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
       <div className="result-banner">
         <dl className="result-main">
           <dt>{result.adjusted ? "Budget retenu HT" : "Budget travaux HT"}</dt><dd className="estimate-total">{amount(result.budget_ht)}</dd>
+          <dd className="result-origin">Base du calcul · {priceOrigin(result)}</dd>
         </dl>
         <dl className="result-side">
           <dt className="visually-hidden">Prix au m² HT</dt>
@@ -292,6 +339,7 @@ export function InitialEstimate({ projectId, projectArea, login, onDirtyChange, 
         <div><dt>{(result.vat_breakdown?.length ?? 0) > 1 ? "TVA" : `TVA (${pct(result.vat_breakdown?.[0]?.rate ?? result.vat_rate)})`}</dt><dd>{amount(result.vat)}</dd></div>
         <div><dt>Budget travaux TTC</dt><dd>{amount(result.budget_ttc)}</dd></div>
       </dl>
+      <BudgetRange budget={result.budget_ht} />
       {(result.vat_breakdown?.length ?? 0) > 1 && <details className="estimate-sources">
         <summary>Détail de la TVA</summary>
         <dl className="result-tax">
