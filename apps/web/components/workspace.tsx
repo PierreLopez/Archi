@@ -47,9 +47,7 @@ export function Workspace({ projectId, children, create = false, references, set
   useLayoutEffect(() => {
     activePath.current = pathname;
     unsavedNow.current = false;
-    lotAccessRequest.current?.abort();
     setLotDeparture(undefined);
-    setLotAccess(undefined);
     setDirtyPath(current => current === pathname ? current : undefined);
   }, [pathname]);
   const setUnsaved = useCallback((dirty: boolean) => {
@@ -90,6 +88,9 @@ export function Workspace({ projectId, children, create = false, references, set
       if (!controller.signal.aborted) setLotAccess("unavailable");
     }
   }, [projectId, setUnsaved]);
+
+  // The verification protects every screen in the shared project layout.
+  useEffect(() => () => lotAccessRequest.current?.abort(), [projectId]);
 
   useEffect(() => {
     if (!endpoint) return;
@@ -155,7 +156,6 @@ export function Workspace({ projectId, children, create = false, references, set
     window.addEventListener("pageshow", restore);
     return () => {
       stopObserving();
-      lotAccessRequest.current?.abort();
       window.removeEventListener("pageshow", restore);
     };
   }, [clear, projectView, verifyLotAccess]);
@@ -250,7 +250,7 @@ export function Workspace({ projectId, children, create = false, references, set
         }}
         onCriteriaSaved={criteria => setProject(current => current?.estimate
           ? { ...current, estimate: { ...current.estimate, ...criteria } } : current)}>
-        {(!loading && !loadError || hasOverview) && children}
+        {(!lotAccess || projectView === "lots") && (!loading && !loadError || hasOverview) && children}
         {(loading || loadError) && feedback}
       </ProjectDetail>}
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}

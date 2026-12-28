@@ -414,3 +414,37 @@ for (const { status, temporaryError, title } of [
     expect(dialogs).toEqual([]);
   });
 }
+
+test("le retour navigateur garde le projet masqué tant que le nouvel accès est incertain", async ({ page }) => {
+  let answer = 200;
+  await page.route(api, route => answer === 200 ? route.fulfill({ json: project }) : route.fulfill({ status: answer }));
+  await page.route(`${api}/initial-estimate`, route => route.fulfill({ json: plan }));
+  const projectName = page.getByRole("heading", { name: project.name, exact: true });
+  const workTitle = page.getByRole("heading", { name: "Décrire les travaux" });
+  await page.goto(`${path}/travaux`);
+  await expect(workTitle).toBeVisible();
+  await page.getByRole("navigation", { name: "Étapes du brouillon" }).getByRole("link", { name: "Lots" }).click();
+  await page.locator("summary").filter({ hasText: "Électricité" }).click();
+  await page.getByRole("spinbutton", { name: "Montant du lot HT" }).fill("850");
+
+  answer = 503;
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+    key: "archi:session-change", newValue: "autre-session-de-test",
+  })));
+  const accessAlert = page.getByRole("main").getByRole("alert");
+  await expect(accessAlert).toHaveText("Impossible de vérifier l’accès au projet.");
+  await expect(projectName).toHaveCount(0);
+
+  page.once("dialog", dialog => dialog.accept());
+  await page.goBack();
+  await expect(page).toHaveURL(/\/travaux$/);
+  await expect(projectName).toHaveCount(0);
+  await expect(workTitle).toHaveCount(0);
+  await expect(accessAlert).toHaveText("Impossible de vérifier l’accès au projet.");
+
+  answer = 404;
+  await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+  await expect(accessAlert).toHaveText("Projet introuvable.");
+  await expect(projectName).toHaveCount(0);
+  await expect(workTitle).toHaveCount(0);
+});
