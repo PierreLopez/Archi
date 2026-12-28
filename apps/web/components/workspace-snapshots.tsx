@@ -32,7 +32,7 @@ export function WorkspaceSnapshotsProvider({ children }: { children: ReactNode }
   const [snapshots, setSnapshots] = useState<Cache>({});
   const reads = useRef<Partial<Record<Section, PendingRead>>>({});
   const nextToken = useRef(0);
-  const session = useRef(0);
+  const accessVersions = useRef({ projects: 0, references: 0, rules: 0 });
 
   const startRead = useCallback((section: Section) => {
     const token = ++nextToken.current;
@@ -49,9 +49,9 @@ export function WorkspaceSnapshotsProvider({ children }: { children: ReactNode }
     setSnapshots(current => read.changes.reduce((data, change) => change(data), { ...current, [section]: value }));
   }, []);
   const beginUpdate: WorkspaceSnapshots["beginUpdate"] = useCallback(section => {
-    const owner = session.current;
+    const access = accessVersions.current[section];
     return change => {
-      if (session.current !== owner) return;
+      if (accessVersions.current[section] !== access) return;
       const apply = (current: Cache): Cache => ({ ...current, [section]: change(current[section]) });
       // Merge confirmed changes into a read that was sent before the save completed.
       reads.current[section]?.changes.push(apply);
@@ -59,11 +59,12 @@ export function WorkspaceSnapshotsProvider({ children }: { children: ReactNode }
     };
   }, []);
   const clearSection = useCallback((section: Section) => {
+    accessVersions.current[section]++;
     delete reads.current[section];
     setSnapshots(current => ({ ...current, [section]: undefined }));
   }, []);
   const clear = useCallback(() => {
-    session.current++;
+    for (const section of Object.keys(accessVersions.current) as Section[]) accessVersions.current[section]++;
     reads.current = {};
     setSnapshots({});
   }, []);

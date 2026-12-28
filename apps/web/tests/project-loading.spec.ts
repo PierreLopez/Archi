@@ -346,3 +346,46 @@ test("une confirmation tardive ne remplace pas un statut plus récent", async ({
     firstWrite.resume();
   }
 });
+
+test("une ancienne sauvegarde ne réaffiche pas les règles après un refus d’accès", async ({ page }) => {
+  const write = pauseResponse();
+  let requests = 0;
+  let saving = false;
+  await page.route(referencesUrl, route => route.fulfill({ json: { references: [], next: null } }));
+  await page.route("**/api/settings/rules", async route => {
+    if (route.request().method() === "GET") {
+      return ++requests === 1
+        ? route.fulfill({ json: { rules, revision: 1, changed_at: null } })
+        : route.fulfill({ status: 403 });
+    }
+    saving = true;
+    const savedRules = route.request().postDataJSON().rules;
+    await write.paused;
+    return route.fulfill({ json: { rules: savedRules, revision: 2, changed_at: null } });
+  });
+  await page.goto("/parametres");
+  const input = page.getByRole("spinbutton", { name: "Prix Standard · Moyen" });
+  await input.fill("1400.00");
+  await page.getByRole("button", { name: "Enregistrer les règles" }).click();
+  await expect.poll(() => saving).toBe(true);
+
+  try {
+    page.once("dialog", dialog => dialog.accept());
+    await openSection(page, "Références");
+    await expect(page.getByRole("heading", { name: "Chantiers de référence" })).toBeVisible();
+    await openSection(page, "Paramètres");
+    const error = page.getByRole("main").getByRole("alert");
+    await expect(error).toHaveText("Impossible de charger les règles.");
+    await expect(input).toHaveCount(0);
+
+    const saved = page.waitForResponse(item =>
+      item.url().endsWith("/api/settings/rules") && item.request().method() === "PUT");
+    write.resume();
+    await (await saved).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(input).toHaveCount(0);
+    await expect(error).toBeVisible();
+  } finally {
+    write.resume();
+  }
+});
