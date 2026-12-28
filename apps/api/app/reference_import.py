@@ -136,12 +136,16 @@ def read_csv(data: bytes):
             raise ImportFormatError(f"CSV illisible à la ligne {line}. Vérifiez les séparateurs et les guillemets.") from exc
 
 
-def read_xlsx(data: bytes):
+def open_reference_workbook(data: bytes, *, data_only: bool):
     with ZipFile(BytesIO(data)) as archive:
         parts = archive.infolist()
         if len(parts) > 200 or sum(part.file_size for part in parts) > 16 * 1024 * 1024:
             raise ImportFormatError("Le classeur Excel est trop volumineux une fois décompressé.")
-    book = load_workbook(BytesIO(data), read_only=True, keep_links=False, data_only=False)
+    return load_workbook(BytesIO(data), read_only=True, keep_links=False, data_only=data_only)
+
+
+def read_xlsx(data: bytes):
+    book = open_reference_workbook(data, data_only=False)
     try:
         if not book.worksheets:
             raise ImportFormatError("Le classeur ne contient aucune feuille.")

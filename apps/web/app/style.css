@@ -401,6 +401,10 @@ a { color: inherit; }
 .import-lot-details summary { cursor: pointer; font-weight: 650; }
 .import-lot-details ul { list-style: none; padding: 0; }
 .import-lot-details li { padding: var(--space-2) 0; border-top: 1px solid var(--color-border); }
+.workbook-preview { display: grid; gap: var(--space-3); }
+.workbook-mapping { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--space-3); }
+.workbook-mapping label { min-width: 0; }
+@media (max-width: 640px) { .workbook-mapping { grid-template-columns: minmax(0, 1fr); } }
 .reference-totals { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: var(--space-4) 0; }
 .reference-totals dt { color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .reference-totals dd { margin: 0; font-weight: 700; color: var(--color-accent); }

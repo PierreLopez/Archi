@@ -156,6 +156,80 @@ def test_excel_import_uses_first_sheet_and_reports_invalid_values_and_formulas(l
     assert first["completed_on"] == "2024-06-12" and first["retained_ht"] == "0"
 
 
+def workbook_bytes(rows, title="Récapitulatif"):
+    workbook = Workbook()
+    workbook.active.title = title
+    for row in rows:
+        workbook.active.append(row)
+    data = BytesIO()
+    workbook.save(data)
+    return data.getvalue()
+
+
+def test_det_workbook_proposes_sources_then_imports_only_validated_assignments(library):
+    client, projects = library
+    content = workbook_bytes([
+        ["Villa fictive"], ["Lot", "Désignation", "Entreprises", "Marchés signés", None, "Montants réglés"],
+        [None, None, None, "HT", "TTC", "HT"], ["01", "Électricité", "Test", 100, 120, 10],
+        ["02", "Équipement spécial", "Test", 350, 420, 20], ["02", "Foyer bois", "Test", 400, 480, 40],
+        ["03", "Parquet, agencement, cuisine", "à définir", 0, 0, 0],
+        ["04", "Fondations", "Test", "=100+1", 120, 0], [None, "Totaux", None, 850, 1020],
+    ])
+    url = "/api/references/import?format=xlsx&workbook=true"
+    assert client.post(f"{url}&preview=true", content=content).status_code == 401
+    response = client.post(f"{url}&preview=true", content=content, headers=HEADERS)
+    assert response.status_code == 200 and not projects
+    result = response.json()
+    rows = result["workbook"]["rows"]
+    assert result["workbook"]["profile"] == "det"
+    assert rows[0]["suggestion"] == "electricity" and rows[0]["source"] == "Récapitulatif!D4"
+    assert rows[1]["ambiguous_code"] and rows[2]["ambiguous_code"]
+    assert rows[3]["amount_ht"] is None and rows[4]["amount_ht"] is None
+    assert client.post(f"{url}&file_check={'0' * 64}", content=content, headers=HEADERS).status_code == 422
+    base = f"{url}&file_check={result['file_check']}"
+    assert client.post(f"{base}&assignment=4:electricity", content=content, headers=HEADERS).status_code == 422
+    assert client.post(f"{base}&assignment=4:electricity&assignment=5:electricity&assignment=6:skip",
+                       content=content, headers=HEADERS).status_code == 422
+    assert not projects
+    accepted = f"{base}&assignment=4:electricity&assignment=5:building_services&assignment=6:skip"
+    assert client.post(accepted, content=content, headers=HEADERS).json()["created"] == 1
+    assert client.post(accepted, content=content, headers=HEADERS).json()["duplicates"] == 1
+    saved = next(iter(projects.values()))[1]
+    assert saved["name"] == "Villa fictive" and saved["final_ht"] is None and saved["quotes_ht"] is None
+    assert saved["lot_costs"]["electricity"]["quotes_ht"] == "100"
+    assert saved["lot_costs"]["building_services"]["quotes_ht"] == "350"
+    assert client.get(f"/api/references/{saved['id']}", headers=OTHER).status_code == 404
+
+
+def test_pro_workbook_shows_validated_ttc_without_importing_it_as_ht(library):
+    client, projects = library
+    content = workbook_bytes([
+        ["Atelier fictif"], ["Estimation prévisionnelle"], ["Lot", "Désignation", "Total TTC"],
+        ["01", "Électricité", 42], [None, "Budget travaux validé (€TTC)", 500], [None, "m2 travaux", 80],
+    ], "Synthèse")
+    url = "/api/references/import?format=xlsx&workbook=true"
+    preview = client.post(f"{url}&preview=true", content=content, headers=HEADERS).json()
+    assert not projects and preview["workbook"]["profile"] == "pro"
+    assert preview["workbook"]["approved_ttc"] == "500.00" and preview["workbook"]["approved_source"] == "Synthèse!C5"
+    assert preview["workbook"]["area_m2"] == "80.00"
+    assert client.post(f"{url}&file_check={preview['file_check']}", content=content, headers=HEADERS).json()["created"] == 1
+    result = next(iter(projects.values()))[1]
+    assert result["retained_ht"] is None and result["quotes_ht"] is None and result["lot_costs"] == {}
+
+
+def test_det_never_uses_an_ht_column_from_the_next_group(library):
+    client, projects = library
+    content = workbook_bytes([
+        ["Villa fictive"], ["Lot", "Désignation", "Marchés signés", "Montants réglés"],
+        [None, None, "TTC", "HT"], ["1", "Électricité", 120, 35],
+    ])
+    url = "/api/references/import?format=xlsx&workbook=true"
+    preview = client.post(f"{url}&preview=true", content=content, headers=HEADERS).json()
+    assert preview["workbook"]["profile"] == "det" and not preview["workbook"]["rows"] and not projects
+    incorrect = f"{url}&file_check={preview['file_check']}&assignment=4:electricity"
+    assert client.post(incorrect, content=content, headers=HEADERS).status_code == 422 and not projects
+
+
 def test_invalid_files_and_template_do_not_write_references(library):
     client, projects = library
     template = client.get("/api/references/template", headers=HEADERS)

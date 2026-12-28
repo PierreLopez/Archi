@@ -1,6 +1,7 @@
 import os
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from .reference_import import (
     ALL_LOT_NAMES, LOT_NAMES, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, ImportFormatError, ReferenceInput, ReferenceRow,
     csv_template, parse_reference_file, reference_record,
 )
+from .reference_workbook import inspect_workbook, workbook_reference
 from .rule_settings import EstimationRules, PromoteTariff, Recalculate, SaveRules
 from .work_lots import LotPlan, LotSheet, UnresolvedAllocation, apply_lot_sheet, propose_lots
 
@@ -575,17 +577,46 @@ def process_reference_import(
     return private_json({"created": inserted, "duplicates": len(valid) - inserted, "errors": errors})
 
 
+def process_workbook_import(data: bytes, identity: Identity, preview: bool, assignments: list[str], viewed: str | None):
+    try:
+        candidate = inspect_workbook(data)
+        if candidate is None and preview:
+            return None
+        if candidate is None:
+            raise ImportFormatError("Le profil du classeur n’est plus reconnu. Analysez à nouveau le fichier.")
+        fingerprint = sha256(data).hexdigest()
+        if preview:
+            return private_json({"workbook": candidate.model_dump(mode="json"), "file_check": fingerprint,
+                                 "profile_account": identity.user_id, "lot_names": LOT_NAMES})
+        if viewed != fingerprint:
+            raise ImportFormatError("Le fichier a changé. Analysez à nouveau le classeur.")
+        reference = workbook_reference(candidate, assignments)
+    except ImportFormatError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    _, created = insert_references([reference], identity)
+    return private_json({"created": created, "duplicates": 1 - created, "errors": []})
+
+
 @app.post("/api/references/import", dependencies=[Depends(same_origin)])
 async def import_references(
     request: Request, identity: Annotated[Identity, Depends(require_identity)], format: Literal["csv", "xlsx"],
     preview: bool = False,
     line: Annotated[list[Annotated[int, Field(ge=2, le=MAX_IMPORT_ROWS * 4)]] | None, Query(max_length=MAX_IMPORT_ROWS)] = None,
+    workbook: bool = False,
+    assignment: Annotated[list[Annotated[str, Field(max_length=90)]] | None, Query(max_length=200)] = None,
+    file_check: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
 ):
+    if (workbook and (format != "xlsx" or line is not None)) or (not workbook and (assignment or file_check)):
+        raise HTTPException(422, "La sélection ne correspond pas au format du fichier.")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_IMPORT_BYTES:
             raise HTTPException(413, "Le fichier ne doit pas dépasser 3 Mo.")
         data.extend(chunk)
+    if format == "xlsx" and workbook:
+        result = await run_in_threadpool(process_workbook_import, bytes(data), identity, preview, assignment or [], file_check)
+        if result is not None:
+            return result
     return await run_in_threadpool(process_reference_import, bytes(data), format, identity, preview, line)
 
 
